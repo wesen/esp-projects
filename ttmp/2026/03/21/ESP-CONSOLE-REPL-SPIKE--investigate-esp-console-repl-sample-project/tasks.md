@@ -39,12 +39,12 @@
 
 ### Phase 4: Project hygiene
 
-- [ ] Add `sdkconfig.defaults` only if required by observed build or runtime behavior
-- [ ] Document target, build, flash, and monitor commands in the project README
-- [ ] Document the expected monitor port workflow on `/dev/cu.usbmodem2101`
-- [ ] Document the initial command set in the project README
-- [ ] Decide whether the new project should keep a `2MB` image layout or be configured for the board's detected `8MB` flash
-- [ ] Decide whether the first version should remain raw-argv based or introduce argtable for one command
+- [x] Add `sdkconfig.defaults` only if required by observed build or runtime behavior
+- [x] Document target, build, flash, and monitor commands in the project README
+- [x] Document the expected monitor port workflow on `/dev/cu.usbmodem2101`
+- [x] Document the initial command set in the project README
+- [x] Decide whether the new project should keep a `2MB` image layout or be configured for the board's detected `8MB` flash
+- [x] Decide whether the first version should remain raw-argv based or introduce argtable for one command
 - [ ] Check the git worktree for generated artifacts that should not be committed
 
 ### Phase 5: Optional enhancements
