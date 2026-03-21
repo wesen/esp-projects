@@ -118,6 +118,76 @@ implements the first pass of the REPL entrypoint plus three local commands:
 - Current flash-size choice remains `2MB` by explicit config.
 - Commit hash for the scaffold step: `ed5c426b4b73869ba1418c01c145cf64aa5414f8`.
 
+## Step 2: Align REPL transport with the actual ESP32-S3 USB workflow
+
+The first hardware flash showed that the firmware booted and displayed the REPL prompt on `/dev/cu.usbmodem2101`, but injected commands did not produce observable responses through my automation path. That narrowed the problem from “REPL is broken” to “transport selection does not match the real board workflow.”
+
+I changed the project to prefer the ESP32-S3 USB serial/JTAG console path instead of the default UART REPL, rebuilt, reflashed, and confirmed that the updated image still boots cleanly with the prompt visible on the same USB monitor path.
+
+### Prompt Context
+
+**User prompt (verbatim):** "Let's start small, keep 2MB, keep the minimal command set, execute the plan. Keep a diary and commit as you go"
+
+**Assistant interpretation:** Continue implementing the planned sample project incrementally, validate it on the actual board, and preserve both the code and the reasoning in small commits.
+
+**Inferred user intent:** Turn the ticket into a working ESP32-S3 experiment project, not just a design exercise, while keeping the work auditable.
+
+**Commit (code):** `786dead028ae7f008fa1d2ecd6cd17d2c33a2fea` — `fix(console): use usb serial jtag repl`
+
+### What I did
+- Flashed the first build to `/dev/cu.usbmodem2101`.
+- Observed successful boot of `console_repl_lab` and a visible `repl> ` prompt on the board.
+- Determined that the project was still configured as `UART default + secondary USB serial/JTAG`, matching the symptom of visible output but no usable input on the current cable path.
+- Updated `sdkconfig.defaults` to make `USB_SERIAL_JTAG` the primary console and disable the secondary console.
+- Updated `main/repl_main.c` to choose the REPL transport by config, using `esp_console_new_repl_usb_serial_jtag(...)` when the USB serial/JTAG console is configured.
+- Rebuilt and reflashed the updated image.
+- Reconfirmed boot logs and prompt visibility on `/dev/cu.usbmodem2101`.
+
+### Why
+- The user’s working workflow is the ESP32-S3 USB serial/JTAG path, not a separate UART dongle.
+- A visible prompt without command interaction is consistent with using the wrong console input path.
+- The simplest correction was to align the project with the hardware path already proven by the board and cable setup.
+
+### What worked
+- Flashing the board succeeded twice on `/dev/cu.usbmodem2101`.
+- The board boots the new project and shows the REPL prompt on the same monitor path.
+- The transport choice is now explicit in project config rather than relying on ESP-IDF defaults.
+
+### What didn't work
+- The first flashed build showed the prompt but did not produce command responses through my automated monitor/serial injection path.
+- Direct serial probing also failed to return command output in a way that I could trust as a firmware signal, so I treated that as a host-side validation limitation rather than as proof that the REPL commands are broken.
+- The boot log still reports:
+  `W (290) spi_flash: Detected size(8192k) larger than the size in the binary image header(2048k). Using the size in the binary image header.`
+  This is expected for the currently chosen conservative `2MB` layout, but it remains visible during boot.
+
+### What I learned
+- For this board, transport selection needs to be explicit. “Use the current working monitor flow” was not just documentation guidance; it required a code and config change.
+- The visible REPL prompt is a useful hardware milestone even when automated command driving is imperfect.
+
+### What was tricky to build
+- Distinguishing between a real firmware defect and a validation-tool limitation.
+- Keeping the project minimal while still adapting it to the ESP32-S3 USB serial/JTAG path.
+
+### What warrants a second pair of eyes
+- Manual interactive confirmation that `help`, `hello`, `echo`, and `free` respond correctly from a real terminal session.
+- Whether to keep the current `2MB` image header warning as an intentional tradeoff or revisit flash sizing later.
+
+### What should be done in the future
+- Manually verify command execution in a local terminal session.
+- If needed, improve the command-validation harness, but only after deciding it is worth the added complexity.
+
+### Code review instructions
+- Start with `console_repl_lab/sdkconfig.defaults` and `console_repl_lab/main/repl_main.c`.
+- Confirm the primary console is now USB serial/JTAG.
+- Validate by flashing and opening `idf.py -p /dev/cu.usbmodem2101 monitor`.
+
+### Technical details
+- First code commit: `ed5c426b4b73869ba1418c01c145cf64aa5414f8`
+- Second code commit: `786dead028ae7f008fa1d2ecd6cd17d2c33a2fea`
+- Hardware validation completed:
+  flash succeeded, boot succeeded, prompt visible on `/dev/cu.usbmodem2101`
+- Command-response automation remains inconclusive from this harness
+
 ## Usage Examples
 
 Use this diary after each implementation step to record:

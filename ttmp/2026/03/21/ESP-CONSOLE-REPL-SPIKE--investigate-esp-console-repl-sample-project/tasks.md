@@ -23,13 +23,13 @@
 - [x] Implement a `free` command that reports free heap
 - [x] Implement an `echo` command for simple argv experimentation
 - [x] Register all local commands during startup
-- [ ] Make the REPL appear in the same working monitor flow currently used on `/dev/cu.usbmodem2101`
+- [x] Make the REPL appear in the same working monitor flow currently used on `/dev/cu.usbmodem2101`
 
 ### Phase 3: Build and runtime validation
 
 - [x] Build the new project successfully with the local ESP-IDF setup
-- [ ] Flash the firmware to the target board
-- [ ] Confirm the ESP32-S3 board boots into the REPL prompt
+- [x] Flash the firmware to the target board
+- [x] Confirm the ESP32-S3 board boots into the REPL prompt
 - [ ] Run `help` and verify command listing
 - [ ] Run `hello` and verify expected output
 - [ ] Run `free` and verify heap output
@@ -61,3 +61,6 @@
 - Keep the first version aligned with the current working ESP32-S3 monitor workflow and local-command only unless hardware or workflow constraints force a broader scope.
 - Do not add flash-backed history until the flash-size assumptions for the new project are explicit.
 - First code commit: `ed5c426` (`feat(console): add minimal REPL sample project`)
+- Second code commit: `786dead` (`fix(console): use usb serial jtag repl`)
+- Hardware status: flashed successfully, board boots successfully, REPL prompt is visible on `/dev/cu.usbmodem2101`
+- Remaining validation gap: command-response capture from the automation harness is still inconclusive

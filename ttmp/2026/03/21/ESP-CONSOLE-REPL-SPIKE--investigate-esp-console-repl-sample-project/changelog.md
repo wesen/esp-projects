@@ -13,6 +13,10 @@ Expanded the REPL spike ticket into a phased implementation plan and replaced th
 
 Recorded the first implementation step: created `console_repl_lab`, built the minimal ESP32-S3 REPL sample successfully with a `2MB` image layout, and committed it as `ed5c426`.
 
+## 2026-03-21
+
+Adjusted the project to use the ESP32-S3 USB serial/JTAG REPL path, reflashed the board successfully, confirmed boot plus prompt visibility on `/dev/cu.usbmodem2101`, and committed the transport fix as `786dead`.
+
 
 ## 2026-03-21
 
