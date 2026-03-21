@@ -21,7 +21,7 @@ ExternalSources: []
 Summary: >
   Step-by-step implementation diary for building `wifi_repl_lab`, a console
   REPL project that configures Wi-Fi station connectivity on the local ESP32-S3.
-LastUpdated: 2026-03-21T14:15:00-07:00
+LastUpdated: 2026-03-21T14:32:00-07:00
 WhatFor: >
   Record implementation sequence, design corrections, validation work, and
   commit history for the Wi-Fi REPL project.
@@ -127,3 +127,88 @@ of the Wi-Fi manager and namespaced commands.
   `wifi_repl_lab.bin binary size 0xbe5e0 bytes`
 - Current command set:
   `wifi_scan`, `wifi_join`, `wifi_status`, `wifi_disconnect`
+
+## Step 2: Add explicit NVS-backed Wi-Fi profile persistence
+
+The second implementation step adds explicit persistence without changing the
+core RAM-first Wi-Fi runtime model. Instead of switching the Wi-Fi driver to
+flash-backed config, the project now owns persistence in NVS and exposes it
+through explicit REPL commands.
+
+This keeps the side effects understandable: `wifi_join` still means "set the
+current runtime credentials and connect", while `wifi_save`, `wifi_load`,
+`wifi_clear`, and `wifi_autoconnect` control what survives reboot.
+
+### Prompt Context
+
+**User prompt (verbatim):** "ok yes implement, keep a diary and commit"
+
+**Assistant interpretation:** Implement the NVS persistence plan in `wifi_repl_lab`, keep the ticket diary updated, and create focused commits for the code and docs.
+
+**Inferred user intent:** Extend the Wi-Fi REPL from runtime-only configuration to explicit saved-profile behavior while preserving the project's clarity.
+
+**Commit (code):** `eb07bd83393b5d8489840457b3993a6d5bdf1f1e` — `feat(wifi): persist Wi-Fi profile in NVS`
+
+### What I did
+- Extended `wifi_manager.h` and `wifi_manager.c` with explicit NVS-backed profile APIs.
+- Added NVS namespace `wifi_repl` with keys:
+  `version`, `ssid`, `password`, `auto_conn`.
+- Added persistence commands in `cmd_wifi_lab.c`:
+  `wifi_save`, `wifi_load`, `wifi_clear`, `wifi_autoconnect`.
+- Extended `wifi_status` to print `saved_profile` and `auto_connect`.
+- Updated `repl_main.c` to restore a saved profile on boot and attempt an
+  automatic connect only when `auto_connect` is enabled.
+- Built the project after the feature implementation.
+- Fixed the fresh-device edge case so "no saved profile yet" is treated as a
+  normal state rather than an error.
+
+### Why
+- Explicit app-managed NVS persistence keeps behavior easier to reason about
+  than implicit driver-managed flash storage.
+- The REPL now has clear semantics for runtime-only versus persisted Wi-Fi
+  state.
+
+### What worked
+- The project still builds cleanly for `esp32s3`.
+- The saved-profile behavior is isolated behind explicit commands.
+- Boot restore logic stays small and visible in `repl_main.c`.
+
+### What didn't work
+- The first implementation of `wifi_manager_load_profile()` would have treated a
+  missing NVS namespace as an error on a fresh device.
+- Fix applied:
+  treat `ESP_ERR_NVS_NOT_FOUND` from the namespace open as "no saved profile".
+
+### What I learned
+- Explicit persistence becomes much simpler to reason about once runtime state
+  and persisted state are treated as two separate layers.
+
+### What was tricky to build
+- Keeping `wifi_clear` non-surprising. The current implementation clears only
+  the persisted profile and boot auto-connect state, not the live connection.
+- Preserving the RAM-first interpretation of `wifi_join` while still supporting
+  boot restore from NVS.
+
+### What warrants a second pair of eyes
+- Boot restore behavior on real hardware, especially around `auto_connect`.
+- Whether `wifi_load` should remain "load only" or optionally gain a
+  follow-on connect mode later.
+
+### What should be done in the future
+- Validate the persistence flow on hardware:
+  save, reboot, auto-connect, clear, reboot again.
+
+### Code review instructions
+- Start with `wifi_repl_lab/main/wifi_manager.c`.
+- Then review `wifi_repl_lab/main/cmd_wifi_lab.c` and
+  `wifi_repl_lab/main/repl_main.c`.
+- Validate with:
+  `source ../../esp-idf/export.sh >/dev/null && idf.py build`
+
+### Technical details
+- NVS namespace:
+  `wifi_repl`
+- New commands:
+  `wifi_save`, `wifi_load`, `wifi_clear`, `wifi_autoconnect`
+- Latest build result:
+  `wifi_repl_lab.bin binary size 0xbf490 bytes`

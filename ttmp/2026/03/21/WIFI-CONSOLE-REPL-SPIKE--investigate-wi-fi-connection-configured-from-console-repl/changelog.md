@@ -17,3 +17,10 @@
   layout
 - Added a project playbook documenting setup, command usage, and
   `sdkconfig.defaults` regeneration behavior
+- Added a concrete plan for explicit NVS-backed Wi-Fi profile persistence with
+  save/load/clear/autoconnect behavior
+- Implemented explicit NVS-backed Wi-Fi profile persistence in `wifi_repl_lab`
+- Added REPL commands:
+  `wifi_save`, `wifi_load`, `wifi_clear`, `wifi_autoconnect`
+- Added boot restore and optional boot auto-connect behavior for the saved
+  profile

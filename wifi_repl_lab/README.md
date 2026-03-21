@@ -10,15 +10,19 @@ console REPL on the local ESP32-S3 board.
 
 - keep the helper-based REPL flow that already works locally
 - configure Wi-Fi from REPL commands instead of compile-time Kconfig values
-- keep credentials RAM-only in the first version
+- keep runtime Wi-Fi state readable even when persistence is added
 - keep the command set small and namespaced
 
-## Initial Commands
+## Commands
 
 - `wifi_scan`
 - `wifi_join <ssid> [pass]`
 - `wifi_status`
 - `wifi_disconnect`
+- `wifi_save`
+- `wifi_load`
+- `wifi_clear`
+- `wifi_autoconnect <on|off>`
 
 ## Playbook
 

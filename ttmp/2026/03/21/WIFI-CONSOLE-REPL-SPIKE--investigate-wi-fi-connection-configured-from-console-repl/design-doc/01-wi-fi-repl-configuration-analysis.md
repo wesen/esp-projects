@@ -285,6 +285,129 @@ Exit criteria:
 - add scan filtering or richer status output
 - add reconnect policy controls instead of hard-coded behavior
 
+### Phase 6: Explicit NVS-backed persistence
+
+- keep `esp_wifi_set_storage(WIFI_STORAGE_RAM)` as-is
+- add an application-owned NVS namespace such as `wifi_repl`
+- store:
+  - `version`
+  - `ssid`
+  - `password`
+  - `auto_connect`
+- add persistence APIs to `wifi_manager.c/h`, for example:
+  - `wifi_manager_save_profile()`
+  - `wifi_manager_load_profile(bool *loaded)`
+  - `wifi_manager_clear_profile()`
+  - `wifi_manager_set_autoconnect(bool enabled)`
+  - `wifi_manager_get_autoconnect(bool *enabled)`
+- add REPL commands:
+  - `wifi_save`
+  - `wifi_load`
+  - `wifi_clear`
+  - `wifi_autoconnect on|off`
+- on boot:
+  - initialize NVS as today
+  - try loading the saved profile
+  - if a saved profile exists and `auto_connect` is enabled, call
+    `wifi_manager_connect(...)`
+  - otherwise keep the credentials available but do not connect automatically
+
+Exit criteria:
+- credentials can be explicitly saved, loaded, and cleared
+- saved credentials survive reset
+- boot auto-connect is opt-in and visible in logs
+
+## Persistence Plan
+
+### Recommendation
+
+Use explicit application-managed persistence in NVS. Do not switch the Wi-Fi
+driver to `WIFI_STORAGE_FLASH`.
+
+### Why
+
+- it keeps persistence behavior visible in the app instead of hidden behind
+  `esp_wifi_set_config()`
+- it gives the REPL precise user-facing semantics: save, load, clear,
+  autoconnect
+- it leaves room for future schema changes because the app owns the stored
+  format
+
+### Data model
+
+Recommended NVS namespace:
+- `wifi_repl`
+
+Recommended keys:
+- `version`
+  schema version for future migrations
+- `ssid`
+  saved SSID
+- `password`
+  saved passphrase
+- `auto_connect`
+  whether boot should automatically connect using the saved profile
+
+### Code shape
+
+Recommended file changes:
+- `wifi_repl_lab/main/wifi_manager.h`
+  add persistence API declarations
+- `wifi_repl_lab/main/wifi_manager.c`
+  add NVS save/load/clear helpers and boot-load logic
+- `wifi_repl_lab/main/cmd_wifi_lab.c`
+  add `wifi_save`, `wifi_load`, `wifi_clear`, `wifi_autoconnect`
+- `wifi_repl_lab/main/repl_main.c`
+  keep startup small; call into manager init/load flow rather than embedding
+  NVS policy there
+
+Recommended internal split in `wifi_manager.c`:
+- runtime state:
+  current in-RAM SSID/password/status
+- persisted profile:
+  read and write through dedicated helper functions
+
+This keeps the current lab behavior intact while making persistence explicit.
+
+### Boot behavior
+
+Recommended startup order:
+
+1. `nvs_flash_init()`
+2. `wifi_manager_init()`
+3. `wifi_manager_load_profile(&loaded)`
+4. if `loaded && auto_connect`, start connect flow
+5. otherwise start REPL without connecting
+
+Recommended logging:
+- `saved Wi-Fi profile loaded`
+- `boot auto-connect enabled`
+- `boot auto-connect disabled`
+- `no saved Wi-Fi profile`
+
+### REPL behavior
+
+Recommended semantics:
+- `wifi_join`
+  updates only in-RAM credentials and connects
+- `wifi_save`
+  saves the current in-RAM credentials to NVS
+- `wifi_load`
+  loads saved credentials into RAM without automatically connecting unless the
+  command is explicitly designed to do so
+- `wifi_clear`
+  removes saved credentials from NVS and clears `auto_connect`
+- `wifi_autoconnect on|off`
+  changes the persisted boot behavior
+
+This avoids surprising side effects.
+
+### Security note
+
+Persisting the password in NVS is practical for a lab project, but it is still
+device-side secret storage in flash. For anything stronger than lab use, treat
+NVS encryption or flash encryption as part of the design.
+
 ## Decisions Locked In
 
 1. Project name: `wifi_repl_lab`
@@ -300,6 +423,9 @@ Exit criteria:
 
 5. Keep reconnect behavior conservative by default:
    reconnect only during an active connect flow, not forever after every drop.
+
+6. When persistence is added, use explicit NVS-backed save/load/clear behavior
+   owned by the app, not implicit driver-managed flash storage.
 
 ## References
 

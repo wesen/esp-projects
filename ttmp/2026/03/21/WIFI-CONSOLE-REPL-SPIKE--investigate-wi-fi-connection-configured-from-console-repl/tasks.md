@@ -67,6 +67,15 @@
 
 ## Follow-On Work
 
-- [ ] Add explicit save/load/clear credential commands if needed later
+- [x] Add NVS-backed persistence namespace and schema:
+  `version`, `ssid`, `password`, `auto_connect`
+- [x] Add `wifi_manager` persistence APIs:
+  save, load, clear, set/get autoconnect
+- [x] Add REPL commands:
+  `wifi_save`, `wifi_load`, `wifi_clear`, `wifi_autoconnect on|off`
+- [x] Add boot-time saved-profile load flow
+- [x] Add optional boot auto-connect behavior driven by persisted config
+- [ ] Validate that saved credentials survive reset
+- [ ] Validate that `wifi_clear` removes the saved profile and disables auto-connect
 - [ ] Add richer scan filtering or scan formatting if needed later
 - [ ] Add reconnect policy controls if needed later

@@ -12,7 +12,7 @@ Current assumptions:
 - image header flash size: `2MB`
 - primary console transport: `USB Serial/JTAG`
 - current local monitor path: `/dev/cu.usbmodem2101`
-- credentials are RAM-only in the first version
+- Wi-Fi runtime config stays RAM-backed, with explicit save/load behavior in NVS
 
 ## Project Files
 
@@ -130,13 +130,61 @@ Example:
 wifi_disconnect
 ```
 
-## First-Version Behavior
+### `wifi_save`
 
-- credentials live in RAM only
-- the sample does not add save/load/clear commands yet
+Save the current in-RAM Wi-Fi profile to NVS.
+
+Example:
+
+```text
+wifi_save
+```
+
+### `wifi_load`
+
+Load the saved Wi-Fi profile from NVS into runtime state without forcing a
+connection.
+
+Example:
+
+```text
+wifi_load
+```
+
+### `wifi_clear`
+
+Remove the saved Wi-Fi profile from NVS and disable boot auto-connect.
+
+Example:
+
+```text
+wifi_clear
+```
+
+### `wifi_autoconnect <on|off>`
+
+Set whether the saved Wi-Fi profile should automatically connect on boot.
+
+Examples:
+
+```text
+wifi_autoconnect on
+wifi_autoconnect off
+```
+
+## Persistence Behavior
+
+- `wifi_join` updates only the current in-RAM credentials and connect flow
+- `wifi_save` writes the current profile to NVS namespace `wifi_repl`
+- `wifi_load` restores the saved profile into runtime state
+- `wifi_clear` removes the saved profile from NVS
+- `wifi_autoconnect on|off` controls boot auto-connect for the saved profile
 - commands are namespaced to avoid future collisions
 - reconnect behavior is conservative:
   retries are limited to the active `wifi_join` flow, not indefinite background reconnects
+- boot behavior is explicit:
+  if a saved profile exists and `auto_connect` is enabled, the project attempts
+  to connect during startup
 
 ## Important ESP-IDF Config Rule
 
@@ -181,6 +229,9 @@ If Wi-Fi commands fail unexpectedly:
 - run `wifi_status`
 - run `wifi_scan` before `wifi_join`
 - check `last_disconnect_reason`
+- if persistence is involved, also check:
+  - `saved_profile`
+  - `auto_connect`
 
 If Git shows local ESP-IDF build noise:
 - do not commit `sdkconfig`
