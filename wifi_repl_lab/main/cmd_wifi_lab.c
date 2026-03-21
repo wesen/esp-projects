@@ -11,6 +11,22 @@
 
 #define WIFI_CONNECT_TIMEOUT_MS 10000
 
+static const char *wifi_mode_to_string(wifi_mode_t mode)
+{
+    switch (mode) {
+    case WIFI_MODE_NULL:
+        return "NULL";
+    case WIFI_MODE_STA:
+        return "STA";
+    case WIFI_MODE_AP:
+        return "AP";
+    case WIFI_MODE_APSTA:
+        return "APSTA";
+    default:
+        return "UNKNOWN";
+    }
+}
+
 static void print_join_usage(void)
 {
     printf("usage: wifi_join <ssid> [pass]\n");
@@ -36,6 +52,7 @@ static int cmd_wifi_join(int argc, char **argv)
 {
     bool connected = false;
     const char *password = "";
+    wifi_manager_status_t status;
 
     if (argc < 2 || argc > 3) {
         print_join_usage();
@@ -67,6 +84,10 @@ static int cmd_wifi_join(int argc, char **argv)
     }
 
     printf("connected\n");
+    err = wifi_manager_get_status(&status);
+    if (err == ESP_OK && status.has_ip) {
+        printf("ipv4: " IPSTR "\n", IP2STR((ip4_addr_t *)&status.ipv4_addr));
+    }
     return 0;
 }
 
@@ -90,7 +111,7 @@ static int cmd_wifi_status(int argc, char **argv)
     printf("have_credentials: %s\n", status.have_credentials ? "yes" : "no");
     printf("connected: %s\n", status.connected ? "yes" : "no");
     printf("ssid: %s\n", status.have_credentials ? status.ssid : "(none)");
-    printf("mode: %d\n", status.mode);
+    printf("mode: %s\n", wifi_mode_to_string(status.mode));
     if (status.has_ip) {
         printf("ipv4: " IPSTR "\n", IP2STR((ip4_addr_t *)&status.ipv4_addr));
     } else {
