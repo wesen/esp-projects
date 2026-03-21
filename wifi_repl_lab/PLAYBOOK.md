@@ -1,31 +1,35 @@
 # Wi-Fi REPL Playbook
 
-This playbook explains how to build, run, and use `wifi_repl_lab`.
+This playbook explains the working setup for `wifi_repl_lab` and the exact flow
+that now works on the local board.
 
 ## Purpose
 
 `wifi_repl_lab` is a small ESP-IDF sample project for configuring Wi-Fi station
-connectivity from the console REPL on the local ESP32-S3 board.
+connectivity from a console REPL, then optionally persisting that profile in
+NVS for later boot restore.
 
-Current assumptions:
+Known working assumptions:
 - target chip: `ESP32-S3`
 - image header flash size: `2MB`
 - primary console transport: `USB Serial/JTAG`
 - current local monitor path: `/dev/cu.usbmodem2101`
-- Wi-Fi runtime config stays RAM-backed, with explicit save/load behavior in NVS
+- runtime Wi-Fi state stays app-managed
+- persistence is explicit and app-managed in NVS namespace `wifi_repl`
 
-## Project Files
+## Key Files
 
 - `sdkconfig.defaults`
   Source-controlled target, flash, and console defaults.
 - `main/repl_main.c`
-  REPL startup, prompt, NVS init, and transport selection.
+  NVS init, boot profile restore, REPL prompt, and console transport setup.
 - `main/wifi_manager.c`
-  Wi-Fi init, scan, connect, disconnect, and status logic.
+  Wi-Fi init, scan, join, disconnect, status, NVS save/load/clear, and boot
+  auto-connect.
 - `main/cmd_wifi_lab.c`
-  REPL command registration and command output.
+  REPL command registration and user-facing command output.
 
-## One-Time Shell Setup
+## Shell Setup
 
 From the project directory:
 
@@ -34,19 +38,16 @@ cd /Users/kball/git/embedded/esp/projects/wifi_repl_lab
 source ../../esp-idf/export.sh
 ```
 
-## Generate Config And Build
+## Build And Flash
+
+Generate config and build:
 
 ```bash
 idf.py reconfigure
 idf.py build
 ```
 
-Expected result:
-- target resolves to `esp32s3`
-- image is built with `--flash_size 2MB`
-- app binary is `build/wifi_repl_lab.bin`
-
-## Flash And Monitor
+Flash and monitor:
 
 ```bash
 idf.py -p /dev/cu.usbmodem2101 flash monitor
@@ -55,76 +56,133 @@ idf.py -p /dev/cu.usbmodem2101 flash monitor
 Expected boot output includes:
 - `Project name: wifi_repl_lab`
 - `Console transport: USB Serial/JTAG`
+- either `saved Wi-Fi profile restored`, `saved Wi-Fi profile restored and connected`, or `no saved Wi-Fi profile`
 - `wifi_repl>`
 
 Exit the monitor with `Ctrl+]`.
 
-## Initial Commands
+## First Working Session
+
+Use this flow to confirm the REPL and Wi-Fi path are healthy:
+
+```text
+help
+wifi_status
+wifi_scan
+wifi_join MyNetwork hunter2
+wifi_status
+```
+
+Expected behavior:
+- `wifi_scan` prints a numbered AP list with RSSI and auth mode
+- `wifi_join` prints `connecting to '...'`, then `connected`, then an IPv4
+  address on success
+- `wifi_status` shows `initialized: yes`, `mode: STA`, and `connected: yes`
+
+For an open network:
+
+```text
+wifi_join OpenNetwork
+```
+
+## Persistence Workflow
+
+This project uses explicit save/load behavior. Joining a network does not save
+it automatically.
+
+Working persistence flow:
+
+```text
+wifi_scan
+wifi_join MyNetwork hunter2
+wifi_save
+wifi_autoconnect on
+wifi_status
+```
+
+Then reboot the board and watch the boot log. On a successful restore path you
+should see one of these messages:
+- `saved Wi-Fi profile restored`
+- `saved Wi-Fi profile restored and connected`
+
+After reboot, confirm the restored state:
+
+```text
+wifi_status
+```
+
+Expected status after a saved and auto-connect-enabled profile:
+- `have_credentials: yes`
+- `saved_profile: yes`
+- `auto_connect: yes`
+- `connected: yes`
+
+If you want the saved profile loaded into runtime state without connecting:
+
+```text
+wifi_load
+wifi_status
+```
+
+If you want to remove persisted credentials:
+
+```text
+wifi_clear
+wifi_status
+```
+
+Important behavior:
+- `wifi_save` stores the current runtime SSID/password plus `auto_connect`
+- `wifi_load` loads saved credentials into runtime state but does not connect
+- `wifi_clear` clears the saved profile and disables saved auto-connect
+- `wifi_clear` does not forcibly disconnect a live session
+- `wifi_autoconnect on|off` updates the saved boot preference in NVS
+- boot auto-connect only happens if a saved profile exists and `auto_connect`
+  is enabled
+
+## Command Reference
 
 ### `wifi_scan`
 
-Scan visible access points.
-
-Example:
+Scans visible access points.
 
 ```text
 wifi_scan
 ```
 
-Expected output shape:
-
-```text
-found N access point(s)
-#   SSID                             RSSI  AUTH
-1   ExampleNetwork                  -45   WPA2_PSK
-```
-
 ### `wifi_join <ssid> [pass]`
 
-Set credentials in RAM and connect as a station.
-
-Examples:
+Sets runtime credentials and connects as a station.
 
 ```text
 wifi_join MyNetwork hunter2
 wifi_join OpenNetwork
 ```
 
-Expected output shape:
-
-```text
-connecting to 'MyNetwork'
-connected
-ipv4: 192.168.1.50
-```
+This command retries a few times during the active join flow, but the project
+does not run indefinite background reconnect logic.
 
 ### `wifi_status`
 
-Print current Wi-Fi manager state.
-
-Example:
+Prints current Wi-Fi manager state.
 
 ```text
 wifi_status
 ```
 
-Expected output shape:
-
-```text
-initialized: yes
-have_credentials: yes
-connected: yes
-ssid: MyNetwork
-mode: STA
-ipv4: 192.168.1.50
-last_disconnect_reason: 0
-```
+Useful fields:
+- `have_credentials`
+- `saved_profile`
+- `auto_connect`
+- `connected`
+- `ssid`
+- `mode`
+- `ipv4`
+- `last_disconnect_reason`
 
 ### `wifi_disconnect`
 
-Disconnect the station cleanly.
-
-Example:
+Disconnects the current station session.
 
 ```text
 wifi_disconnect
@@ -132,9 +190,7 @@ wifi_disconnect
 
 ### `wifi_save`
 
-Save the current in-RAM Wi-Fi profile to NVS.
-
-Example:
+Writes the current runtime profile to NVS.
 
 ```text
 wifi_save
@@ -142,10 +198,7 @@ wifi_save
 
 ### `wifi_load`
 
-Load the saved Wi-Fi profile from NVS into runtime state without forcing a
-connection.
-
-Example:
+Loads the saved profile from NVS into runtime state without connecting.
 
 ```text
 wifi_load
@@ -153,9 +206,7 @@ wifi_load
 
 ### `wifi_clear`
 
-Remove the saved Wi-Fi profile from NVS and disable boot auto-connect.
-
-Example:
+Removes the saved profile from NVS and clears the saved auto-connect flag.
 
 ```text
 wifi_clear
@@ -163,28 +214,27 @@ wifi_clear
 
 ### `wifi_autoconnect <on|off>`
 
-Set whether the saved Wi-Fi profile should automatically connect on boot.
-
-Examples:
+Sets the boot auto-connect preference stored in NVS.
 
 ```text
 wifi_autoconnect on
 wifi_autoconnect off
 ```
 
-## Persistence Behavior
+## Console Transport Confirmation
 
-- `wifi_join` updates only the current in-RAM credentials and connect flow
-- `wifi_save` writes the current profile to NVS namespace `wifi_repl`
-- `wifi_load` restores the saved profile into runtime state
-- `wifi_clear` removes the saved profile from NVS
-- `wifi_autoconnect on|off` controls boot auto-connect for the saved profile
-- commands are namespaced to avoid future collisions
-- reconnect behavior is conservative:
-  retries are limited to the active `wifi_join` flow, not indefinite background reconnects
-- boot behavior is explicit:
-  if a saved profile exists and `auto_connect` is enabled, the project attempts
-  to connect during startup
+The console REPL only works correctly if the resolved build config and the code
+agree on the transport.
+
+This project is intended to use `USB Serial/JTAG`, not the default UART
+console. The firmware-side confirmation is the boot log line:
+
+```text
+Console transport: USB Serial/JTAG
+```
+
+That line is emitted by `main/repl_main.c` when the build resolves to the USB
+Serial/JTAG console path.
 
 ## Important ESP-IDF Config Rule
 
@@ -193,6 +243,9 @@ wifi_autoconnect off
 Meaning:
 - `sdkconfig.defaults` is the intended baseline
 - `sdkconfig` is the generated config actually used by the build
+
+This matters because console transport changes can appear to be ignored if the
+old `sdkconfig` still says UART.
 
 If you change `sdkconfig.defaults`, regenerate `sdkconfig` explicitly:
 
@@ -220,18 +273,21 @@ CONFIG_ESP_CONSOLE_UART_NUM=-1
 
 ## Troubleshooting
 
-If the REPL prompt appears but commands do not respond as expected:
+If the REPL prompt appears but typed commands do not behave correctly:
 - check the boot log for `Console transport: USB Serial/JTAG`
 - inspect `sdkconfig`, not just `sdkconfig.defaults`
-- regenerate config if defaults changed
+- regenerate `sdkconfig` if defaults changed after the first build
 
-If Wi-Fi commands fail unexpectedly:
+If `wifi_join` fails:
+- run `wifi_scan` first to confirm the AP is visible
+- check password and auth mode
 - run `wifi_status`
-- run `wifi_scan` before `wifi_join`
-- check `last_disconnect_reason`
-- if persistence is involved, also check:
-  - `saved_profile`
-  - `auto_connect`
+- inspect `last_disconnect_reason`
+
+If boot restore does not reconnect:
+- run `wifi_status` and check `saved_profile` and `auto_connect`
+- remember that `wifi_join` alone does not persist anything
+- use `wifi_save` and `wifi_autoconnect on`, then reboot again
 
 If Git shows local ESP-IDF build noise:
 - do not commit `sdkconfig`
