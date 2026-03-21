@@ -1,0 +1,10 @@
+idf_component_register(
+    SRCS
+        "repl_main.c"
+        "cmd_experiment.c"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        console
+        nvs_flash
+)
