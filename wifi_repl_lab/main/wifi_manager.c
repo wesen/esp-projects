@@ -14,11 +14,19 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "lwip/ip4_addr.h"
+#include "nvs.h"
 
 #define WIFI_MANAGER_CONNECTED_BIT BIT0
 #define WIFI_MANAGER_FAILED_BIT BIT1
 
 #define WIFI_MANAGER_CONNECT_RETRIES 3
+#define WIFI_MANAGER_PROFILE_VERSION 1
+
+static const char *NVS_NAMESPACE = "wifi_repl";
+static const char *NVS_KEY_VERSION = "version";
+static const char *NVS_KEY_SSID = "ssid";
+static const char *NVS_KEY_PASSWORD = "password";
+static const char *NVS_KEY_AUTOCONNECT = "auto_conn";
 
 static const char *TAG = "wifi_manager";
 
@@ -27,6 +35,8 @@ typedef struct {
     bool connect_in_progress;
     bool connected;
     bool have_credentials;
+    bool profile_saved;
+    bool auto_connect;
     int retry_count;
     EventGroupHandle_t event_group;
     esp_netif_t *sta_netif;
@@ -108,6 +118,20 @@ static esp_err_t ensure_wifi_mode_sta(void)
         ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     }
     return ESP_OK;
+}
+
+static esp_err_t open_nvs_handle(nvs_open_mode_t mode, nvs_handle_t *handle)
+{
+    if (handle == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return nvs_open(NVS_NAMESPACE, mode, handle);
+}
+
+static esp_err_t read_nvs_string(nvs_handle_t handle, const char *key, char *buffer, size_t buffer_size)
+{
+    size_t required_size = buffer_size;
+    return nvs_get_str(handle, key, buffer, &required_size);
 }
 
 esp_err_t wifi_manager_init(void)
@@ -284,10 +308,181 @@ esp_err_t wifi_manager_get_status(wifi_manager_status_t *status)
     status->initialized = s_state.initialized;
     status->connected = s_state.connected;
     status->have_credentials = s_state.have_credentials;
+    status->saved_profile = s_state.profile_saved;
+    status->auto_connect = s_state.auto_connect;
     status->has_ip = s_state.ipv4_addr.addr != 0;
     status->ipv4_addr = s_state.ipv4_addr.addr;
     status->last_disconnect_reason = s_state.last_disconnect_reason;
     strlcpy(status->ssid, s_state.ssid, sizeof(status->ssid));
     ESP_RETURN_ON_ERROR(esp_wifi_get_mode(&status->mode), TAG, "get mode failed");
     return ESP_OK;
+}
+
+esp_err_t wifi_manager_save_profile(void)
+{
+    nvs_handle_t handle;
+
+    if (!s_state.have_credentials) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    ESP_RETURN_ON_ERROR(open_nvs_handle(NVS_READWRITE, &handle), TAG, "open nvs failed");
+    esp_err_t err = nvs_set_u8(handle, NVS_KEY_VERSION, WIFI_MANAGER_PROFILE_VERSION);
+    if (err == ESP_OK) {
+        err = nvs_set_str(handle, NVS_KEY_SSID, s_state.ssid);
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_str(handle, NVS_KEY_PASSWORD, s_state.password);
+    }
+    if (err == ESP_OK) {
+        err = nvs_set_u8(handle, NVS_KEY_AUTOCONNECT, s_state.auto_connect ? 1 : 0);
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+
+    ESP_RETURN_ON_ERROR(err, TAG, "save profile failed");
+    s_state.profile_saved = true;
+    return ESP_OK;
+}
+
+esp_err_t wifi_manager_load_profile(bool *loaded)
+{
+    nvs_handle_t handle;
+    uint8_t version = 0;
+    uint8_t auto_connect = 0;
+    char ssid[sizeof(s_state.ssid)];
+    char password[sizeof(s_state.password)];
+
+    if (loaded != NULL) {
+        *loaded = false;
+    }
+
+    esp_err_t err = open_nvs_handle(NVS_READONLY, &handle);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        s_state.profile_saved = false;
+        return ESP_OK;
+    }
+    ESP_RETURN_ON_ERROR(err, TAG, "open nvs failed");
+
+    err = nvs_get_u8(handle, NVS_KEY_VERSION, &version);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        nvs_close(handle);
+        s_state.profile_saved = false;
+        return ESP_OK;
+    }
+    if (err != ESP_OK) {
+        nvs_close(handle);
+        return err;
+    }
+    if (version != WIFI_MANAGER_PROFILE_VERSION) {
+        nvs_close(handle);
+        return ESP_ERR_INVALID_VERSION;
+    }
+
+    err = read_nvs_string(handle, NVS_KEY_SSID, ssid, sizeof(ssid));
+    if (err == ESP_OK) {
+        err = read_nvs_string(handle, NVS_KEY_PASSWORD, password, sizeof(password));
+    }
+    if (err == ESP_OK) {
+        err = nvs_get_u8(handle, NVS_KEY_AUTOCONNECT, &auto_connect);
+    }
+    nvs_close(handle);
+
+    ESP_RETURN_ON_ERROR(err, TAG, "load profile failed");
+    ESP_RETURN_ON_ERROR(wifi_manager_set_credentials(ssid, password), TAG, "set loaded credentials failed");
+    s_state.auto_connect = auto_connect != 0;
+    s_state.profile_saved = true;
+
+    if (loaded != NULL) {
+        *loaded = true;
+    }
+    return ESP_OK;
+}
+
+esp_err_t wifi_manager_clear_profile(void)
+{
+    nvs_handle_t handle;
+
+    ESP_RETURN_ON_ERROR(open_nvs_handle(NVS_READWRITE, &handle), TAG, "open nvs failed");
+
+    esp_err_t err = nvs_erase_key(handle, NVS_KEY_VERSION);
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+        nvs_close(handle);
+        return err;
+    }
+    err = nvs_erase_key(handle, NVS_KEY_SSID);
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+        nvs_close(handle);
+        return err;
+    }
+    err = nvs_erase_key(handle, NVS_KEY_PASSWORD);
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+        nvs_close(handle);
+        return err;
+    }
+    err = nvs_erase_key(handle, NVS_KEY_AUTOCONNECT);
+    if (err != ESP_OK && err != ESP_ERR_NVS_NOT_FOUND) {
+        nvs_close(handle);
+        return err;
+    }
+    err = nvs_commit(handle);
+    nvs_close(handle);
+
+    ESP_RETURN_ON_ERROR(err, TAG, "clear profile failed");
+    s_state.profile_saved = false;
+    s_state.auto_connect = false;
+    return ESP_OK;
+}
+
+esp_err_t wifi_manager_set_autoconnect(bool enabled)
+{
+    nvs_handle_t handle;
+
+    ESP_RETURN_ON_ERROR(open_nvs_handle(NVS_READWRITE, &handle), TAG, "open nvs failed");
+    esp_err_t err = nvs_set_u8(handle, NVS_KEY_AUTOCONNECT, enabled ? 1 : 0);
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+
+    ESP_RETURN_ON_ERROR(err, TAG, "set autoconnect failed");
+    s_state.auto_connect = enabled;
+    return ESP_OK;
+}
+
+esp_err_t wifi_manager_get_autoconnect(bool *enabled)
+{
+    if (enabled == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *enabled = s_state.auto_connect;
+    return ESP_OK;
+}
+
+esp_err_t wifi_manager_restore_profile(uint32_t timeout_ms, bool *loaded, bool *connected)
+{
+    if (loaded != NULL) {
+        *loaded = false;
+    }
+    if (connected != NULL) {
+        *connected = false;
+    }
+
+    ESP_RETURN_ON_ERROR(wifi_manager_init(), TAG, "wifi init failed");
+
+    bool profile_loaded = false;
+    esp_err_t err = wifi_manager_load_profile(&profile_loaded);
+    ESP_RETURN_ON_ERROR(err, TAG, "restore profile failed");
+
+    if (loaded != NULL) {
+        *loaded = profile_loaded;
+    }
+    if (!profile_loaded || !s_state.auto_connect) {
+        return ESP_OK;
+    }
+
+    ESP_LOGI(TAG, "saved Wi-Fi profile loaded, boot auto-connect enabled");
+    return wifi_manager_connect(timeout_ms, connected);
 }

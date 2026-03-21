@@ -10,6 +10,8 @@ typedef struct {
     bool initialized;
     bool connected;
     bool have_credentials;
+    bool saved_profile;
+    bool auto_connect;
     wifi_mode_t mode;
     char ssid[33];
     bool has_ip;
@@ -23,3 +25,9 @@ esp_err_t wifi_manager_set_credentials(const char *ssid, const char *password);
 esp_err_t wifi_manager_connect(uint32_t timeout_ms, bool *connected);
 esp_err_t wifi_manager_disconnect(void);
 esp_err_t wifi_manager_get_status(wifi_manager_status_t *status);
+esp_err_t wifi_manager_save_profile(void);
+esp_err_t wifi_manager_load_profile(bool *loaded);
+esp_err_t wifi_manager_clear_profile(void);
+esp_err_t wifi_manager_set_autoconnect(bool enabled);
+esp_err_t wifi_manager_get_autoconnect(bool *enabled);
+esp_err_t wifi_manager_restore_profile(uint32_t timeout_ms, bool *loaded, bool *connected);

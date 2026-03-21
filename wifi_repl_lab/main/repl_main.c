@@ -9,6 +9,7 @@
 #include "wifi_manager.h"
 
 static const char *TAG = "wifi_repl_lab";
+static const uint32_t BOOT_AUTOCONNECT_TIMEOUT_MS = 10000;
 
 static void initialize_nvs(void)
 {
@@ -24,9 +25,18 @@ void app_main(void)
 {
     esp_console_repl_t *repl = NULL;
     esp_console_repl_config_t repl_config = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
+    bool loaded = false;
+    bool connected = false;
 
     initialize_nvs();
-    ESP_ERROR_CHECK(wifi_manager_init());
+    ESP_ERROR_CHECK(wifi_manager_restore_profile(BOOT_AUTOCONNECT_TIMEOUT_MS, &loaded, &connected));
+    if (loaded && connected) {
+        ESP_LOGI(TAG, "saved Wi-Fi profile restored and connected");
+    } else if (loaded) {
+        ESP_LOGI(TAG, "saved Wi-Fi profile restored");
+    } else {
+        ESP_LOGI(TAG, "no saved Wi-Fi profile");
+    }
 
     repl_config.prompt = "wifi_repl> ";
     repl_config.max_cmdline_length = 256;
