@@ -18,7 +18,7 @@ ExternalSources: []
 Summary: >
   Step-by-step implementation diary for creating the minimal ESP32-S3
   `esp_console` sample project and validating it on the local board.
-LastUpdated: 2026-03-21T13:10:00-07:00
+LastUpdated: 2026-03-21T13:33:57-07:00
 WhatFor: >
   Record the implementation sequence, decisions, failures, and validation steps
   for the REPL sample project.
@@ -187,6 +187,84 @@ I changed the project to prefer the ESP32-S3 USB serial/JTAG console path instea
 - Hardware validation completed:
   flash succeeded, boot succeeded, prompt visible on `/dev/cu.usbmodem2101`
 - Command-response automation remains inconclusive from this harness
+
+## Step 3: Regenerate sdkconfig from sdkconfig.defaults
+
+The next issue is configuration precedence, not firmware logic. The project now has the correct intent in `sdkconfig.defaults`, but the generated `sdkconfig` still contains conflicting console transport values from an older configuration state.
+
+This step regenerates `sdkconfig` from the defaults file, rebuilds, and re-tests so the project configuration matches the transport selection encoded in source control.
+
+### Prompt Context
+
+**User prompt (verbatim):** "OK, update your diary and then follow your own instructions to regen sdkconfig and try again"
+
+**Assistant interpretation:** Record the configuration-precedence issue in the diary, then regenerate the generated ESP-IDF config and retry the build and hardware path using the intended defaults.
+
+**Inferred user intent:** Eliminate stale generated config as a cause of the console mismatch and verify the project using the actual source-controlled config inputs.
+
+**Commit (code):** Pending at time of writing; this step is ready to commit after the diary update.
+
+### What I did
+- Confirmed that `sdkconfig.defaults` had the intended USB serial/JTAG settings while the generated `sdkconfig` still contained conflicting older console values.
+- Backed up the generated config with:
+  `mv sdkconfig sdkconfig.bak`
+- Regenerated the project config with:
+  `source ../../esp-idf/export.sh >/dev/null && idf.py reconfigure`
+- Verified the regenerated `sdkconfig` now contains:
+  - `# CONFIG_ESP_CONSOLE_UART_DEFAULT is not set`
+  - `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`
+  - `CONFIG_ESP_CONSOLE_SECONDARY_NONE=y`
+  - `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG_ENABLED=y`
+  - `CONFIG_ESP_CONSOLE_UART_NUM=-1`
+- Rebuilt the project successfully with:
+  `source ../../esp-idf/export.sh >/dev/null && idf.py build`
+- Added explicit boot-time logging in `repl_main.c` so the firmware reports whether it selected `UART` or `USB Serial/JTAG`.
+- Received manual confirmation from the user that the REPL is now working.
+
+### Why
+- ESP-IDF treats `sdkconfig.defaults` as seed input, not as an override on top of an existing `sdkconfig`.
+- As long as the stale generated `sdkconfig` remains, the project can continue to use the wrong console transport even if the defaults file is correct.
+
+### What worked
+- Regenerating `sdkconfig` immediately flipped the resolved console transport to the intended USB serial/JTAG configuration.
+- The project rebuilt cleanly after regeneration.
+- The explicit transport log in firmware provides a direct runtime signal for future debugging.
+- User-side manual interaction confirmed the REPL is now working.
+
+### What didn't work
+- A normal rebuild was not enough to propagate the `sdkconfig.defaults` transport change because the existing `sdkconfig` kept conflicting values.
+- The previous automation harness could not be trusted to prove command round-trips; the definitive validation for this step came from regenerated config plus manual interaction.
+
+### What I learned
+- The transport problem was primarily stale generated configuration, not a defect in the REPL command code.
+- When ESP-IDF config intent changes, the safe mental model is:
+  `sdkconfig.defaults` expresses desired defaults, `sdkconfig` expresses actual build state.
+
+### What was tricky to build
+- Distinguishing source-controlled intended config from the effective generated config that the build was actually using.
+- Avoiding overconfidence from a visible prompt before the transport path had been proven end to end.
+
+### What warrants a second pair of eyes
+- Whether the project should keep the transport log lines permanently or reduce them once the sample project stabilizes.
+
+### What should be done in the future
+- If transport changes are made again later, regenerate `sdkconfig` immediately rather than assuming a normal build will pick them up.
+- Decide whether the backup file `sdkconfig.bak` should be kept temporarily for comparison or removed after the project settles.
+
+### Code review instructions
+- Compare `sdkconfig.defaults` against the regenerated `sdkconfig`.
+- Verify that `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y` is present in the regenerated file.
+- Check `console_repl_lab/main/repl_main.c` for the explicit transport log lines.
+
+### Technical details
+- Regeneration sequence used:
+  `mv sdkconfig sdkconfig.bak`
+  `mv sdkconfig.old sdkconfig.old.bak 2>/dev/null || true`
+  `source ../../esp-idf/export.sh >/dev/null && idf.py reconfigure`
+- Build result after regeneration:
+  `console_repl_lab.bin binary size 0x423d0 bytes`
+- Manual validation result:
+  user confirmed the REPL is working after the regenerated config was applied
 
 ## Usage Examples
 

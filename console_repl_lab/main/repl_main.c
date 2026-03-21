@@ -35,9 +35,11 @@ void app_main(void)
     ESP_LOGI(TAG, "Starting minimal console REPL");
 
 #if defined(CONFIG_ESP_CONSOLE_UART_DEFAULT) || defined(CONFIG_ESP_CONSOLE_UART_CUSTOM)
+    ESP_LOGI(TAG, "Console transport: UART");
     esp_console_dev_uart_config_t uart_config = ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_console_new_repl_uart(&uart_config, &repl_config, &repl));
 #elif defined(CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG)
+    ESP_LOGI(TAG, "Console transport: USB Serial/JTAG");
     esp_console_dev_usb_serial_jtag_config_t usb_serial_jtag_config =
         ESP_CONSOLE_DEV_USB_SERIAL_JTAG_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_console_new_repl_usb_serial_jtag(&usb_serial_jtag_config, &repl_config, &repl));
