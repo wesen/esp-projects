@@ -1,0 +1,10 @@
+[0;33m--- esp-idf-monitor 1.8.0 on /dev/cu.usbmodem2101 115200[0m
+[0;33m--- Quit: Ctrl+] | Menu: Ctrl+T | Help: Ctrl+T followed by Ctrl+H[0m
+[0m--- 0x42006bff: [0;33muart_ll_get_txfifo_len[0m[0m at [0;32m/Users/kball/git/embedded/esp/esp-idf/components/hal/esp32s3/include/hal/uart_ll.h[0m[0m:[1;31m314[0m
+[0m--- (inlined by) [0;33muart_tx_char[0m[0m at [0;32m/Users/kball/git/embedded/esp/esp-idf/components/vfs/vfs_uart.c[0m[0m:[1;31m156[0m
+[0m--- 0x40375244: [0;33mcall_start_cpu1[0m[0m at [0;32m/Users/kball/git/embedded/esp/esp-idf/components/esp_system/port/cpu_start.c[0m[0m:[1;31m154[0m
+[0m--- 0x40375610: [0;33mesp_restart_noos_dig[0m[0m at [0;32m/Users/kball/git/embedded/esp/esp-idf/components/esp_system/port/esp_system_chip.c[0m[0m:[1;31m57[0m
+[0m--- 0x40375244: [0;33mcall_start_cpu1[0m[0m at [0;32m/Users/kball/git/embedded/esp/esp-idf/components/esp_system/port/cpu_start.c[0m[0m:[1;31m154[0m
+[0m--- 0x40375610: [0;33mesp_restart_noos_dig[0m[0m at [0;32m/Users/kball/git/embedded/esp/esp-idf/components/esp_system/port/esp_system_chip.c[0m[0m:[1;31m57[0m
+[0m--- 0x40375244: [0;33mcall_start_cpu1[0m[0m at [0;32m/Users/kball/git/embedded/esp/esp-idf/components/esp_system/port/cpu_start.c[0m[0m:[1;31m154[0m
+[0m

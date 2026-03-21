@@ -1,0 +1,26 @@
+{
+    "project_name":       "bootloader",
+    "project_path":       "/Users/kball/git/embedded/esp/esp-idf/components/bootloader/subproject",
+    "build_dir":          "/Users/kball/git/embedded/esp/projects/hello_world/build/bootloader",
+    "config_file":        "/Users/kball/git/embedded/esp/projects/hello_world/sdkconfig",
+    "config_defaults":    "",
+    "bootloader_elf":     "",
+    "app_elf":            "bootloader.elf",
+    "app_bin":            "bootloader.bin",
+    "build_type":         "flash_app",
+    "git_revision":       "v5.1",
+    "target":             "esp32s3",
+    "rev":                "",
+    "min_rev":            "0",
+    "max_rev":            "99",
+    "phy_data_partition": "",
+    "monitor_baud" :      "115200",
+    "monitor_toolprefix": "xtensa-esp32s3-elf-",
+    "config_environment" : {
+        "COMPONENT_KCONFIGS" : "/Users/kball/git/embedded/esp/esp-idf/components/efuse/Kconfig;/Users/kball/git/embedded/esp/esp-idf/components/esp_common/Kconfig;/Users/kball/git/embedded/esp/esp-idf/components/esp_hw_support/Kconfig;/Users/kball/git/embedded/esp/esp-idf/components/esp_system/Kconfig;/Users/kball/git/embedded/esp/esp-idf/components/freertos/Kconfig;/Users/kball/git/embedded/esp/esp-idf/components/hal/Kconfig;/Users/kball/git/embedded/esp/esp-idf/components/log/Kconfig;/Users/kball/git/embedded/esp/esp-idf/components/newlib/Kconfig;/Users/kball/git/embedded/esp/esp-idf/components/soc/Kconfig;/Users/kball/git/embedded/esp/esp-idf/components/spi_flash/Kconfig",
+        "COMPONENT_KCONFIGS_PROJBUILD" : "/Users/kball/git/embedded/esp/esp-idf/components/bootloader/Kconfig.projbuild;/Users/kball/git/embedded/esp/esp-idf/components/esp_app_format/Kconfig.projbuild;/Users/kball/git/embedded/esp/esp-idf/components/esp_rom/Kconfig.projbuild;/Users/kball/git/embedded/esp/esp-idf/components/esptool_py/Kconfig.projbuild;/Users/kball/git/embedded/esp/esp-idf/components/partition_table/Kconfig.projbuild"
+    },
+    "build_components" : [ "bootloader", "bootloader_support", "efuse", "esp_app_format", "esp_common", "esp_hw_support", "esp_rom", "esp_system", "esptool_py", "freertos", "hal", "log", "main", "micro-ecc", "newlib", "partition_table", "soc", "spi_flash", "xtensa", "" ],
+    "build_component_paths" : [ "/Users/kball/git/embedded/esp/esp-idf/components/bootloader", "/Users/kball/git/embedded/esp/esp-idf/components/bootloader_support", "/Users/kball/git/embedded/esp/esp-idf/components/efuse", "/Users/kball/git/embedded/esp/esp-idf/components/esp_app_format", "/Users/kball/git/embedded/esp/esp-idf/components/esp_common", "/Users/kball/git/embedded/esp/esp-idf/components/esp_hw_support", "/Users/kball/git/embedded/esp/esp-idf/components/esp_rom", "/Users/kball/git/embedded/esp/esp-idf/components/esp_system", "/Users/kball/git/embedded/esp/esp-idf/components/esptool_py", "/Users/kball/git/embedded/esp/esp-idf/components/freertos", "/Users/kball/git/embedded/esp/esp-idf/components/hal", "/Users/kball/git/embedded/esp/esp-idf/components/log", "/Users/kball/git/embedded/esp/esp-idf/components/bootloader/subproject/main", "/Users/kball/git/embedded/esp/esp-idf/components/bootloader/subproject/components/micro-ecc", "/Users/kball/git/embedded/esp/esp-idf/components/newlib", "/Users/kball/git/embedded/esp/esp-idf/components/partition_table", "/Users/kball/git/embedded/esp/esp-idf/components/soc", "/Users/kball/git/embedded/esp/esp-idf/components/spi_flash", "/Users/kball/git/embedded/esp/esp-idf/components/xtensa", "" ],
+    "debug_prefix_map_gdbinit": ""
+}
