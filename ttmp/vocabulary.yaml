@@ -7,6 +7,8 @@ topics:
       description: WebSocket lifecycle & events
     - slug: embedded
       description: Embedded firmware and device-side development
+    - slug: wifi
+      description: Wi-Fi networking, provisioning, and station/access-point configuration work
 docTypes:
     - slug: design-doc
       description: Structured rationale and architecture notes

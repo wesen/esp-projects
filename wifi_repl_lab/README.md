@@ -19,3 +19,8 @@ console REPL on the local ESP32-S3 board.
 - `wifi_join <ssid> [pass]`
 - `wifi_status`
 - `wifi_disconnect`
+
+## Playbook
+
+See [PLAYBOOK.md](./PLAYBOOK.md) for setup, build, flash, command usage,
+transport notes, and `sdkconfig.defaults` regeneration guidance.
