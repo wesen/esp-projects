@@ -10,6 +10,7 @@ Owners: []
 RelatedFiles:
     - /Users/kball/git/embedded/esp/projects/console_repl_lab/.gitignore
     - /Users/kball/git/embedded/esp/projects/console_repl_lab/CMakeLists.txt
+    - /Users/kball/git/embedded/esp/projects/console_repl_lab/PLAYBOOK.md
     - /Users/kball/git/embedded/esp/projects/console_repl_lab/README.md
     - /Users/kball/git/embedded/esp/projects/console_repl_lab/sdkconfig.defaults
     - /Users/kball/git/embedded/esp/projects/console_repl_lab/main/repl_main.c
@@ -18,7 +19,7 @@ ExternalSources: []
 Summary: >
   Step-by-step implementation diary for creating the minimal ESP32-S3
   `esp_console` sample project and validating it on the local board.
-LastUpdated: 2026-03-21T13:33:57-07:00
+LastUpdated: 2026-03-21T13:45:00-07:00
 WhatFor: >
   Record the implementation sequence, decisions, failures, and validation steps
   for the REPL sample project.
@@ -265,6 +266,69 @@ This step regenerates `sdkconfig` from the defaults file, rebuilds, and re-tests
   `console_repl_lab.bin binary size 0x423d0 bytes`
 - Manual validation result:
   user confirmed the REPL is working after the regenerated config was applied
+
+## Step 4: Add a project playbook for setup and configuration
+
+The project now has enough stable behavior that the next useful artifact is a
+source-controlled playbook. The ticket docs capture the implementation history,
+but they are not the fastest place for someone to learn how to bring up the
+REPL, configure the transport, or avoid the `sdkconfig.defaults` trap.
+
+This step adds a project-local playbook that explains setup, transport
+selection, regeneration of `sdkconfig`, verification, and the local command
+extension pattern.
+
+### Prompt Context
+
+**User prompt (verbatim):** "Make a playbook on how to set up and configure the console based repl and commit it."
+
+**Assistant interpretation:** Write durable, project-local documentation that explains how to bring up and modify the REPL sample, then commit it as a focused documentation change.
+
+**Inferred user intent:** Leave behind an operational document that makes the current working setup reproducible without reading the entire ticket history.
+
+**Commit (code):** Pending
+
+### What I did
+- Added `console_repl_lab/PLAYBOOK.md`.
+- Documented:
+  - environment setup
+  - build, flash, and monitor workflow
+  - console transport selection
+  - the difference between `sdkconfig.defaults` and `sdkconfig`
+  - explicit `sdkconfig` regeneration steps
+  - REPL verification commands
+  - how to add more local commands
+- Added a short pointer to the playbook from `console_repl_lab/README.md`.
+
+### Why
+- The ticket diary is useful for history, but the project needed a direct operator document.
+- The `sdkconfig.defaults` versus `sdkconfig` behavior is important enough to repeat in the project itself.
+- Transport selection was the main source of confusion during bring-up, so it deserves a dedicated explanation close to the code.
+
+### What worked
+- The playbook stays close to the actual project files and current validated setup.
+- The documentation now explains the firmware-side transport log as a validation tool.
+
+### What didn't work
+- N/A for this step. This is a documentation addition based on already validated behavior.
+
+### What I learned
+- The right long-term documentation split is:
+  - diary for sequence and debugging history
+  - playbook for operator setup and repeatable procedure
+
+### What was tricky to build
+- Keeping the playbook practical instead of turning it into a duplicate of the diary.
+
+### What warrants a second pair of eyes
+- Whether the playbook should stay in `console_repl_lab/` or eventually move to a shared docs location if more console samples are added.
+
+### What should be done in the future
+- Update the playbook if history persistence, new commands, or a different console transport are added later.
+
+### Code review instructions
+- Read `console_repl_lab/PLAYBOOK.md` first.
+- Confirm it matches the current values in `sdkconfig.defaults` and the transport logic in `main/repl_main.c`.
 
 ## Usage Examples
 

@@ -46,3 +46,9 @@ idf.py -p /dev/cu.usbmodem2101 flash monitor
 - `hello`
 - `free`
 - `echo`
+
+## Playbook
+
+See [PLAYBOOK.md](./PLAYBOOK.md) for the setup, transport configuration,
+`sdkconfig.defaults` regeneration workflow, verification steps, and command
+extension pattern.
