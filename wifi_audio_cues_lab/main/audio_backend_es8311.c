@@ -8,6 +8,7 @@
 
 #include <math.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -59,6 +60,21 @@ static esp_err_t write_i2c_register(uint8_t device_address, uint8_t reg_addr, ui
         device_address,
         buffer,
         sizeof(buffer),
+        pdMS_TO_TICKS(1000));
+}
+
+static esp_err_t read_i2c_register(uint8_t device_address, uint8_t reg_addr, uint8_t *value)
+{
+    if (value == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return i2c_master_write_read_device(
+        AUDIO_I2C_PORT,
+        device_address,
+        &reg_addr,
+        sizeof(reg_addr),
+        value,
+        1,
         pdMS_TO_TICKS(1000));
 }
 
@@ -215,6 +231,46 @@ esp_err_t audio_backend_es8311_play_frequency(float frequency_hz, uint32_t durat
             TAG,
             "write audio failed");
         frames_remaining -= chunk_frames;
+    }
+
+    return ESP_OK;
+}
+
+bool audio_backend_es8311_is_initialized(void)
+{
+    return s_state.initialized;
+}
+
+esp_err_t audio_backend_es8311_print_diagnostics(void)
+{
+    static const uint8_t codec_registers[] = {
+        0x00, 0x01, 0x09, 0x0A, 0x0D, 0x0E, 0x12, 0x13, 0x14, 0x31, 0x32, 0x37
+    };
+    static const uint8_t expander_registers[] = {
+        AUDIO_IO_EXPANDER_REG_IO_DIR, AUDIO_IO_EXPANDER_REG_IO_OUT, AUDIO_IO_EXPANDER_REG_IO_PP, AUDIO_IO_EXPANDER_REG_IO_PULLUP
+    };
+    uint8_t value = 0;
+
+    printf("audio_initialized: %s\n", s_state.initialized ? "yes" : "no");
+    printf("i2c_pins: sda=%d scl=%d\n", AUDIO_I2C_SDA, AUDIO_I2C_SCL);
+    printf("i2s_pins: dout=%d din=%d ws=%d bclk=%d\n", AUDIO_I2S_DOUT, AUDIO_I2S_DIN, AUDIO_I2S_WS, AUDIO_I2S_BCLK);
+
+    for (size_t i = 0; i < sizeof(expander_registers); ++i) {
+        esp_err_t err = read_i2c_register(AUDIO_IO_EXPANDER_ADDR, expander_registers[i], &value);
+        if (err != ESP_OK) {
+            printf("expander[0x%02x]: read failed: %s\n", expander_registers[i], esp_err_to_name(err));
+        } else {
+            printf("expander[0x%02x]: 0x%02x\n", expander_registers[i], value);
+        }
+    }
+
+    for (size_t i = 0; i < sizeof(codec_registers); ++i) {
+        esp_err_t err = vendor_es8311_read_register(codec_registers[i], &value);
+        if (err != ESP_OK) {
+            printf("codec[0x%02x]: read failed: %s\n", codec_registers[i], esp_err_to_name(err));
+        } else {
+            printf("codec[0x%02x]: 0x%02x\n", codec_registers[i], value);
+        }
     }
 
     return ESP_OK;

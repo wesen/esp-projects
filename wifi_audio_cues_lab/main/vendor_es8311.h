@@ -16,3 +16,4 @@ typedef struct {
 esp_err_t vendor_es8311_init(const vendor_es8311_config_t *config, int sample_rate_hz, int mclk_hz);
 esp_err_t vendor_es8311_set_volume(int volume_percent);
 esp_err_t vendor_es8311_set_mute(bool muted);
+esp_err_t vendor_es8311_read_register(uint8_t reg_addr, uint8_t *value);

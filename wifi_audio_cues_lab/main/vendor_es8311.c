@@ -197,3 +197,8 @@ esp_err_t vendor_es8311_set_mute(bool muted)
     }
     return es8311_write_reg(ES8311_DAC_REG31, reg31);
 }
+
+esp_err_t vendor_es8311_read_register(uint8_t reg_addr, uint8_t *value)
+{
+    return es8311_read_reg(reg_addr, value);
+}
