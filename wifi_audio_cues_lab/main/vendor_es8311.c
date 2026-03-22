@@ -164,7 +164,7 @@ esp_err_t vendor_es8311_init(const vendor_es8311_config_t *config, int sample_ra
 
     ESP_RETURN_ON_ERROR(configure_clock_tree(sample_rate_hz), TAG, "clock config failed");
     ESP_RETURN_ON_ERROR(configure_serial_port(), TAG, "serial config failed");
-    ESP_RETURN_ON_ERROR(vendor_es8311_set_volume(60), TAG, "set volume failed");
+    ESP_RETURN_ON_ERROR(vendor_es8311_set_volume(100), TAG, "set volume failed");
 
     s_state.initialized = true;
     ESP_LOGI(TAG, "initialized ES8311 at 0x%02x", config->device_address);
