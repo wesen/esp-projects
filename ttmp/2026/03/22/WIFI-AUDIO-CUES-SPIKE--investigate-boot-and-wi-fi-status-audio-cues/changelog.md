@@ -11,3 +11,4 @@
 - Step 1: scaffolded `wifi_audio_cues_lab` as a new sibling project and committed the baseline as `da06e52`
 - Step 2: added the queued cue player, vendored ES8311/I2S playback backend, manual REPL cue commands, and Wi-Fi success/failure cue hooks in `e5d0132`
 - Updated the project playbook with the Atom EchoS3R pin map, manual cue commands, build steps, and the remaining on-device validation checklist
+- Step 3: corrected the audio backend to use the `AtomS3R-CAM + Atomic Echo Base` pin map and I/O-expander unmute path after boot logs showed the original standalone EchoS3R assumptions were wrong

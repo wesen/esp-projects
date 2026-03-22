@@ -24,16 +24,15 @@ Known working assumptions:
 The vendored audio backend is currently wired to the Atom EchoS3R pin map from
 the vendor docs:
 
-- `G45` I2C SDA
-- `G0` I2C SCL
-- `G48` I2S DOUT
-- `G3` I2S WS
-- `G17` I2S BCLK
-- `G11` I2S MCLK
-- `G18` amplifier enable
+- `G38` I2C SDA
+- `G39` I2C SCL
+- `G5` I2S DOUT
+- `G6` I2S WS
+- `G8` I2S BCLK
+- `G7` I2S DIN
 
-The current backend only uses playback. Microphone input is left for future
-work.
+The current backend only uses playback. The Atomic Echo Base output path is
+also unmuted through its onboard `PI4IOE5V6408` I/O expander over I2C.
 
 ## Key Files
 
@@ -53,7 +52,8 @@ work.
   Data-driven cue definitions, pending-only deduplication, queueing, and the
   playback task.
 - `main/audio_backend_es8311.c`
-  I2C, I2S, amplifier, and sample generation backend for the speaker path.
+  I2C, I2S, output-expander unmute, and sample generation backend for the
+  speaker path.
 - `main/vendor_es8311.c`
   Minimal vendored ES8311 bring-up adapted from Espressif's `esp-bsp`
   component.
@@ -309,6 +309,8 @@ rg "CONFIG_ESP_CONSOLE_(UART|USB_SERIAL_JTAG|SECONDARY)" sdkconfig
 What is already validated:
 - `idf.py reconfigure build` passes for this project on ESP-IDF v5.1
 - the binary still fits within the `2MB` image header convention
+- the backend now matches the `AtomS3R-CAM + Atomic Echo Base` pin map instead
+  of the standalone Atom EchoS3R pin map
 
 What still needs on-device confirmation:
 - speaker output is audible with the current vendored ES8311 setup

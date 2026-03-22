@@ -31,7 +31,7 @@ Summary: |
     Step-by-step implementation diary for `wifi_audio_cues_lab`, covering the
     vendored audio approach, Wi-Fi cue integration, build/test outcomes, and
     review guidance.
-LastUpdated: 2026-03-22T14:02:00-07:00
+LastUpdated: 2026-03-22T13:14:00-07:00
 WhatFor: |
     Capture what changed, why, what worked, what failed, and how to review the
     implementation of the Wi-Fi audio cues lab.
@@ -225,6 +225,93 @@ component-manager state.
   - `wifi_audio_cues_lab.bin binary size 0xc9d80 bytes`
   - smallest app partition `0x100000`
   - free space `0x36280 bytes (21%)`
+
+## Step 3: Correct The Atomic Echo Base Hardware Assumptions
+
+The first board boot made the real failure obvious: the audio backend never
+initialized because the codec was not reachable over I2C. The key log line was
+`vendor_es8311_init(...): reset start failed`, which means the very first write
+to the ES8311 device address never reached a responding codec.
+
+That failure traced back to a board-identity mistake in the implementation. I
+had used the standalone Atom EchoS3R pin map, but your hardware is the
+`AtomS3R-CAM + Atomic Echo Base` kit. The follow-up fix switches the backend to
+the actual kit routing and mirrors M5Stack’s own Echo Base bring-up shape by
+using the output I/O expander instead of a fake direct amp-enable GPIO.
+
+### Prompt Context
+
+**User prompt (verbatim):** "Thats from the boot logs"
+
+**Assistant interpretation:** Diagnose the boot failure from the live device logs and fix the audio backend accordingly.
+
+**Inferred user intent:** Get from a compiling project to a project that can actually initialize audio on the target board.
+
+**Commit (code):** pending
+
+### What I did
+- Read the failing boot log and identified that the backend died on the first ES8311 I2C write
+- Re-checked the kit-specific hardware routing against M5Stack’s Atomic Echo Base example
+- Updated `main/audio_backend_es8311.c` to use the kit pin map:
+  - I2C `G38` / `G39`
+  - I2S `G5` / `G6` / `G7` / `G8`
+- Removed the incorrect `G18` amplifier-enable handling
+- Added the `PI4IOE5V6408` I/O-expander unmute sequence used by M5Stack’s library
+- Updated `main/vendor_es8311.c` to use BCLK as the codec clock source and 32-bit serial framing, matching M5Stack’s Echo Base library assumptions
+- Rebuilt with `source ../../esp-idf/export.sh && idf.py build`
+
+### Why
+- The previous pin map and GPIO assumptions were for the wrong board variant
+- As long as the codec cannot be reached over I2C, every cue command will fail with `ESP_ERR_INVALID_STATE` because the player never initializes
+- Matching the kit’s actual routing is the shortest path from “compiles” to “can plausibly play audio”
+
+### What worked
+- The rebuild passed after the backend correction
+- The implementation now matches the M5Stack `Atomic Echo Base` example shape much more closely
+
+### What didn't work
+- The earlier implementation assumed the standalone Atom EchoS3R routing:
+  - `G45` / `G0` for I2C
+  - `G48` / `G3` / `G17` / `G11` for I2S
+  - `G18` as a direct amplifier enable
+- On the real device, that led to:
+  - `E (...) vendor_es8311: vendor_es8311_init(...): reset start failed`
+  - `W (...) wifi_audio_cues_lab: audio cue player unavailable: ESP_FAIL`
+
+### What I learned
+- The audio base and the standalone EchoS3R are not interchangeable from a pin-map perspective
+- M5Stack’s Echo Base library also relies on an I/O expander for mute/output control, not only codec registers
+- The kit-specific example is a better bring-up reference than the more generic board docs once live hardware is involved
+
+### What was tricky to build
+- Reconciling the earlier official board docs with the concrete M5Stack library example for this exact accessory
+- Adjusting the codec clocking assumptions when there is no dedicated MCLK pin on the kit routing
+
+### What warrants a second pair of eyes
+- Whether the 32-bit framing and BCLK-sourced codec clock are exactly right for this ESP-IDF I2S configuration on hardware
+- Whether the I/O-expander unmute sequence is sufficient or needs explicit mute toggling around playback
+
+### What should be done in the future
+- Reflash the board and confirm that the codec now initializes successfully
+- Verify that `cue_boot`, `cue_success`, and `cue_failure` no longer return `ESP_ERR_INVALID_STATE`
+- If the codec initializes but playback is still silent, inspect output-expander mute state and I2S framing on the wire
+
+### Code review instructions
+- Start with `/Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab/main/audio_backend_es8311.c`
+- Then inspect `/Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab/main/vendor_es8311.c`
+- Validation for this step:
+  - `cd /Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab`
+  - `source ../../esp-idf/export.sh`
+  - `idf.py build`
+
+### Technical details
+- Kit routing reference:
+  - M5Stack `Atomic Echo Base` example uses `38/39/7/6/5/8` for `SDA/SCL/DIN/WS/DOUT/BCK`
+- The corrected backend now:
+  - uses I2C on `G38/G39`
+  - uses I2S on `G5/G6/G7/G8`
+  - uses the `PI4IOE5V6408` expander at `0x43` to unmute the output path
+  - uses BCLK-sourced ES8311 clocking with 32-bit serial framing assumptions
 
 ## Usage Examples
 
