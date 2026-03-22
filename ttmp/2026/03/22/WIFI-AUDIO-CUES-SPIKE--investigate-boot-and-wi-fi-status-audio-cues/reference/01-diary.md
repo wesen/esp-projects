@@ -31,7 +31,7 @@ Summary: |
     Step-by-step implementation diary for `wifi_audio_cues_lab`, covering the
     vendored audio approach, Wi-Fi cue integration, build/test outcomes, and
     review guidance.
-LastUpdated: 2026-03-22T16:01:00-07:00
+LastUpdated: 2026-03-22T16:10:00-07:00
 WhatFor: |
     Capture what changed, why, what worked, what failed, and how to review the
     implementation of the Wi-Fi audio cues lab.
@@ -597,6 +597,78 @@ short beeps followed by a descending pattern.
   - boot: `A4` for `500 ms`
   - success: `C4 -> E4 -> G4`
   - failure: `G4 beep, G4 beep, G4 -> Eb4 -> C4`
+
+## Step 8: Distill The Working Patterns Into A Reusable Audio Playbook
+
+With the hardware path proven and the cues retuned on-device, the next useful
+artifact was not more code. It was a future-facing playbook that captures the
+bring-up order, validation workflow, and debugging shortcuts that actually
+worked on this kit.
+
+I treated this as a synthesis step rather than just a doc refresh. The result
+is a playbook that is still grounded in `wifi_audio_cues_lab`, but is written
+to be reused for later audio-enabled projects on the same hardware family.
+
+### Prompt Context
+
+**User prompt (verbatim):** "ok great. Reflect on what you learned and write a playbook for future audio enabled work"
+
+**Assistant interpretation:** Summarize the working lessons from the audio bring-up and turn them into a reusable guide for later projects.
+
+**Inferred user intent:** Avoid repeating the same debugging path next time by preserving the practical sequence and heuristics that led to a working system.
+
+**Commit (code):** pending
+
+### What I did
+- Expanded `wifi_audio_cues_lab/PLAYBOOK.md` from a project snapshot into a future-oriented audio bring-up playbook
+- Added sections for:
+  - what we learned
+  - recommended bring-up order
+  - audio debug workflow
+  - cue design guidelines
+  - suggested validation checklist
+- Updated `wifi_audio_cues_lab/README.md` to reflect that hardware audio validation is complete and diagnostics commands now exist
+
+### Why
+- The recent work surfaced a repeatable debugging order: config, codec reachability, direct tone, manual cues, then event cues
+- The project had already generated real hardware knowledge that would be expensive to rediscover later
+- The older playbook still described outdated cue definitions and was too narrow to serve future audio work
+
+### What worked
+- The playbook now captures the highest-signal lessons from the working implementation
+- The README status is now aligned with reality instead of still describing audio output as unvalidated
+
+### What didn't work
+- The original playbook still listed the old cue definitions and lacked the audio diagnostic workflow, so it was no longer an accurate guide once the project matured
+
+### What I learned
+- The most valuable documentation after hardware bring-up is procedural, not architectural
+- Future audio work on this kit will go faster if the direct-tone and `audio_diag` steps are treated as mandatory checkpoints rather than optional debugging helpers
+
+### What was tricky to build
+- Writing a playbook that is reusable for future work without turning it into generic advice that ignores the very specific kit and config pitfalls we hit
+
+### What warrants a second pair of eyes
+- Whether the balance between project-specific detail and reusable guidance in `PLAYBOOK.md` feels right for future labs on adjacent hardware
+
+### What should be done in the future
+- Reuse this playbook as the starting point for any new speaker-enabled project on the AtomS3R-CAM + Atomic Echo Base kit
+- If a future project diverges on transport, sample rate, or codec path, update the playbook immediately rather than letting it drift
+
+### Code review instructions
+- Start with `/Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab/PLAYBOOK.md`
+- Then inspect `/Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab/README.md`
+- Validation for this step:
+  - read the bring-up order and compare it against the recent debugging history
+  - confirm the documented cue definitions match `main/audio_cue_player.c`
+
+### Technical details
+- New playbook sections:
+  - `What We Learned`
+  - `Recommended Bring-Up Order`
+  - `Audio Debug Workflow`
+  - `Cue Design Guidelines`
+  - `Suggested Validation Checklist`
 
 ## Usage Examples
 
