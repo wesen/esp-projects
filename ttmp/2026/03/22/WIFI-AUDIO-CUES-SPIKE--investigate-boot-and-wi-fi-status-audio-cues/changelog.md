@@ -1,0 +1,11 @@
+# Changelog
+
+## 2026-03-22
+
+- Initial workspace created
+- Added design analysis covering Wi-Fi event integration, audio output options, and the microphone-versus-speaker hardware constraint
+- Confirmed the target hardware is the M5Stack AtomS3R-CAM AI Chatbot kit with Atom EchoS3R audio base: ES8311 codec, NS4150B amplifier, MEMS microphone, and onboard speaker
+- Resolved the main design questions: use arpeggiated major/minor cues rather than true simultaneous chords, keep the small image header convention, queue overlapping cue requests, and expose manual cue commands in the REPL
+- Set the first cue timing target to roughly `500 ms` per cue, kept timing data-driven for easy future tuning, and chose enqueue-time deduplication for identical pending cues
+- Locked in two more behavior details: deduplicate only against pending queue entries, and use separate data-driven note/timing tables per cue
+- Step 1: scaffolded `wifi_audio_cues_lab` as a new sibling project and committed the baseline as `da06e52`
