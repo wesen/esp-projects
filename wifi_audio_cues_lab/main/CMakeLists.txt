@@ -1,0 +1,14 @@
+idf_component_register(
+    SRCS
+        "repl_main.c"
+        "wifi_manager.c"
+        "cmd_wifi_lab.c"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        console
+        esp_event
+        esp_netif
+        esp_wifi
+        nvs_flash
+)
