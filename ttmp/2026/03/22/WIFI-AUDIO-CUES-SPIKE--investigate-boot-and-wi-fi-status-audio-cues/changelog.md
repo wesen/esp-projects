@@ -15,3 +15,4 @@
 - Step 4: added `audio_diag` and direct `tone` commands to separate backend bring-up from cue-player debugging in `c8dc56b`
 - Step 5: boosted playback gain enough to make `cue_boot` audibly confirm the cue path in `c461e49`
 - Step 6: reduced both codec volume and synthesized tone amplitude to a midpoint after hardware feedback showed the previous gain was too loud in `478e668`
+- Step 7: retuned the cue shapes so boot is a single sustained tone, success stays ascending, and failure becomes two beeps plus a descending tail in `d47b269`

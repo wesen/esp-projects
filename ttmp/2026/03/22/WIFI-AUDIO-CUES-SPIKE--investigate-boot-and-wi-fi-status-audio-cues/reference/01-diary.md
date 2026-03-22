@@ -31,7 +31,7 @@ Summary: |
     Step-by-step implementation diary for `wifi_audio_cues_lab`, covering the
     vendored audio approach, Wi-Fi cue integration, build/test outcomes, and
     review guidance.
-LastUpdated: 2026-03-22T14:02:00-07:00
+LastUpdated: 2026-03-22T16:01:00-07:00
 WhatFor: |
     Capture what changed, why, what worked, what failed, and how to review the
     implementation of the Wi-Fi audio cues lab.
@@ -525,6 +525,78 @@ while staying above the original "too quiet to hear confidently" threshold.
 - New midpoint settings:
   - `AUDIO_TONE_AMPLITUDE 6500.0f`
   - `vendor_es8311_set_volume(80)`
+
+## Step 7: Separate The Cue Shapes More Aggressively
+
+Once the loudness landed in a usable range, the next problem was perceptual:
+the boot cue and the Wi-Fi success cue still sounded too similar. I kept this
+change strictly data-driven by only editing the cue tables, not the player or
+backend behavior.
+
+The goal here was recognizability, not musical sophistication. Boot is now a
+single sustained tone, success keeps the upward motion, and failure becomes two
+short beeps followed by a descending pattern.
+
+### Prompt Context
+
+**User prompt (verbatim):** "Ok... I can now hear the audio reasonable on boot, success, and failure. But boot and success are too similar, I can't hear a difference. Lets make boot be a single tone boot sound, success can be the going up, and failure should be like two beeps and then downward scale"
+
+**Assistant interpretation:** Retune the cue definitions so the three event sounds are more distinct without changing the underlying playback architecture.
+
+**Inferred user intent:** Make the event sounds immediately recognizable in real use, especially separating boot from Wi-Fi success.
+
+**Commit (code):** `d47b269` — `fix(audio): distinguish cue shapes`
+
+### What I did
+- Added `AUDIO_NOTE_A4_HZ` to `main/audio_notes.h`
+- Changed the boot cue in `main/audio_cue_player.c` to one `A4` tone lasting `500 ms`
+- Left the success cue as the existing ascending `C4 -> E4 -> G4` pattern
+- Changed the failure cue to:
+  - two short `G4` beeps
+  - then `G4 -> Eb4 -> C4`
+- Rebuilt with `source ../../esp-idf/export.sh && idf.py build`
+
+### Why
+- The previous boot cue and success cue both rose through the same notes, so they were perceptually too close
+- A single sustained boot tone is easier to distinguish from a three-note success arpeggio
+- The failure cue benefits from a stronger rhythm marker before the descent
+
+### What worked
+- `idf.py build` passed after the cue-table edits
+- The change remained fully data-driven in the cue definitions with no player/backend edits
+
+### What didn't work
+- The earlier boot cue shape was still too similar to success even after the loudness issue was fixed
+
+### What I learned
+- Once the hardware path is stable, cue identity is mostly about contour and rhythm, not just pitch selection
+- Keeping the cue data in small tables makes this kind of retuning cheap and low-risk
+
+### What was tricky to build
+- Packing the failure cue into the existing short duration budget while still making the two beeps and the descending tail audible as separate ideas
+
+### What warrants a second pair of eyes
+- Whether the new failure rhythm is clear enough at the current volume and speaker size
+- Whether the boot cue should eventually move to a lower or less piercing register than `A4`
+
+### What should be done in the future
+- Flash and compare `cue_boot`, `cue_success`, and `cue_failure` on hardware
+- If the failure cue still feels crowded, lengthen it slightly or reduce one of the repeated `G4` segments
+
+### Code review instructions
+- Start with `/Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab/main/audio_cue_player.c`
+- Then inspect `/Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab/main/audio_notes.h`
+- Validation for this step:
+  - `cd /Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab`
+  - `source ../../esp-idf/export.sh`
+  - `idf.py build`
+  - flash and run `cue_boot`, `cue_success`, and `cue_failure`
+
+### Technical details
+- Cue tables after retuning:
+  - boot: `A4` for `500 ms`
+  - success: `C4 -> E4 -> G4`
+  - failure: `G4 beep, G4 beep, G4 -> Eb4 -> C4`
 
 ## Usage Examples
 
