@@ -16,16 +16,18 @@ Chatbot kit.
 
 ## Status
 
-Core implementation is in place and `idf.py reconfigure build` passes on
-ESP-IDF v5.1.
+Core implementation is in place, `idf.py reconfigure build` passes on ESP-IDF
+v5.1, and the board-level audio path has now been validated on hardware.
 
 Current coverage:
 - vendored ES8311 codec bring-up for the Atom EchoS3R speaker path
 - queued cue playback with pending-only deduplication
 - boot, Wi-Fi success, and Wi-Fi failure cue wiring
 - manual REPL cue commands for bring-up
+- working `audio_diag` and `tone` commands for backend validation
+- cue retuning based on live device feedback so boot, success, and failure are
+  audibly distinct
 
-Still to validate on hardware:
-- audible playback on the target kit
+Remaining validation:
 - queued back-to-back cue behavior on the device
 - failure cue behavior for real Wi-Fi join failures

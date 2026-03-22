@@ -1,6 +1,7 @@
 # Wi-Fi Audio Cues Playbook
 
-This playbook explains the current setup for `wifi_audio_cues_lab`.
+This playbook explains the current setup for `wifi_audio_cues_lab` and captures
+the patterns that worked for recent audio-enabled bring-up on this hardware.
 
 ## Purpose
 
@@ -33,6 +34,40 @@ the vendor docs:
 
 The current backend only uses playback. The Atomic Echo Base output path is
 also unmuted through its onboard `PI4IOE5V6408` I/O expander over I2C.
+
+## What We Learned
+
+- Treat the target as `AtomS3R-CAM + Atomic Echo Base`, not as the standalone
+  Atom EchoS3R board. The wrong pin map makes the codec look dead even though
+  the project builds.
+- The audio path has three distinct moving parts:
+  - I2C reachability to the `ES8311`
+  - output-path unmute through the `PI4IOE5V6408` expander
+  - I2S framing and sample generation
+- Bring-up goes faster if you validate in this order:
+  - codec/expander reachable
+  - direct sustained tone audible
+  - queued cues audible
+  - event-driven cues correct
+- Short cues can sound "broken" when they are only too quiet. Use a direct tone
+  command first so you do not confuse gain issues with queue or event issues.
+- Cue identity depends heavily on contour and rhythm. Distinguishable sounds are
+  easier to achieve by changing note tables than by changing backend code.
+
+## Recommended Bring-Up Order
+
+Use this sequence for future audio-enabled projects on the same kit:
+
+1. Get the console working first.
+2. Confirm `sdkconfig` actually reflects `sdkconfig.defaults`.
+3. Prove codec and expander reachability.
+4. Prove a direct tone on the speaker.
+5. Add a tiny queued cue player.
+6. Add manual REPL commands for every cue.
+7. Only then wire cues to Wi-Fi or other application events.
+
+This ordering avoids debugging hardware, tone generation, queueing, and event
+semantics all at once.
 
 ## Key Files
 
@@ -97,16 +132,86 @@ Use this flow to confirm the REPL and audio path are healthy:
 
 ```text
 help
+audio_diag
+tone
 cue_boot
 cue_success
 cue_failure
 ```
 
 Expected behavior:
+- `audio_diag` prints readable codec and expander state
+- `tone` plays a sustained tone that is easy to hear
 - each command prints `queued ...`
 - the device should play the boot cue and the two Wi-Fi outcome cues in order
 - repeated identical commands issued while a cue is pending should not pile up
   duplicate pending entries
+
+If `tone` is audible but the cues are not, treat that as a cue-definition or
+gain problem, not a transport or codec-reachability problem.
+
+## Audio Debug Workflow
+
+Use this when audio is silent or suspicious.
+
+### 1. Confirm build-time config
+
+Check the resolved config, not just the defaults:
+
+```bash
+rg "CONFIG_ESP_CONSOLE_|CONFIG_IDF_TARGET|CONFIG_ESPTOOLPY_FLASHSIZE" sdkconfig
+```
+
+Important rule:
+- `sdkconfig.defaults` only seeds `sdkconfig`
+- changing `sdkconfig.defaults` does not override an existing conflicting
+  `sdkconfig`
+- if you need the defaults to take effect, regenerate:
+
+```bash
+mv sdkconfig sdkconfig.bak
+idf.py reconfigure
+```
+
+### 2. Confirm backend state from the REPL
+
+```text
+audio_diag
+```
+
+Useful signs:
+- `audio_initialized: yes`
+- expected `i2c_pins` and `i2s_pins`
+- readable `expander[...]` and `codec[...]` registers
+
+If this fails, fix hardware routing or codec bring-up before touching cues.
+
+### 3. Prove direct output
+
+```text
+tone
+tone 880 2000
+```
+
+If `tone` is silent:
+- suspect codec init
+- suspect expander mute state
+- suspect I2S framing
+
+If `tone` is audible but cues are not:
+- suspect cue gain
+- suspect cue note tables
+- suspect cue durations or rests
+
+### 4. Only then test event cues
+
+```text
+cue_boot
+cue_success
+cue_failure
+```
+
+Then exercise the real app event flow.
 
 ## Wi-Fi Validation Session
 
@@ -250,13 +355,53 @@ Queues the Wi-Fi failure cue manually.
 cue_failure
 ```
 
+### `audio_diag`
+
+Prints backend state and key codec/expander registers.
+
+```text
+audio_diag
+```
+
+### `tone [hz] [ms]`
+
+Plays a direct test tone through the speaker path.
+
+```text
+tone
+tone 880 2000
+```
+
 ## Cue Definitions
 
 The current cues are data-driven tables in `main/audio_cue_player.c`:
 
-- boot: `C4 -> E4 -> G4`
+- boot: sustained `A4` for `500 ms`
 - Wi-Fi success: `C4 -> E4 -> G4`
-- Wi-Fi failure: `C4 -> Eb4 -> G4`
+- Wi-Fi failure: two short `G4` beeps, then `G4 -> Eb4 -> C4`
+
+## Cue Design Guidelines
+
+For future work:
+
+- keep cue definitions in small data tables, not hard-coded logic branches
+- change rhythm and contour before changing backend code
+- reserve direct tones for hardware validation, not product behavior
+- keep manual REPL commands for every cue during development
+- do not wire a new event cue until the manual command sounds right
+- if two cues are hard to distinguish, make one of them single-tone or add a
+  stronger rhythmic marker
+
+## Suggested Validation Checklist
+
+- `idf.py build` passes
+- boot log shows the expected console transport and project name
+- `audio_diag` returns readable backend state
+- `tone` is clearly audible
+- `cue_boot`, `cue_success`, and `cue_failure` are all audibly distinct
+- back-to-back different cues both play
+- repeated identical pending cues do not pile up
+- Wi-Fi success and failure events trigger the expected cue
 
 Each cue currently targets about `500 ms` total duration using note and rest
 steps stored in separate per-cue tables.
