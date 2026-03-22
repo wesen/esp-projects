@@ -14,8 +14,8 @@
 
 /*
  * Minimal vendored ES8311 bring-up adapted from Espressif's esp-bsp
- * `components/es8311` driver. This project only needs 16-bit, 16 kHz,
- * slave-mode playback for the Atom EchoS3R speaker path.
+ * `components/es8311` driver. This project only needs 16 kHz,
+ * slave-mode playback for the Atomic Echo Base speaker path.
  */
 
 #define ES8311_RESET_REG00 0x00
@@ -75,20 +75,25 @@ static esp_err_t es8311_read_reg(uint8_t reg_addr, uint8_t *value)
         pdMS_TO_TICKS(1000));
 }
 
-static esp_err_t configure_clock_tree(int sample_rate_hz, int mclk_hz)
+static esp_err_t configure_clock_tree(int sample_rate_hz)
 {
     uint8_t regv = 0;
 
-    if (sample_rate_hz != 16000 || mclk_hz != 4096000) {
+    if (sample_rate_hz != 16000) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_CLK_MANAGER_REG01, 0x3F), TAG, "set clock source failed");
+    /*
+     * The Atomic Echo Base routes the codec without a dedicated MCLK pin.
+     * Match M5Stack's library: source the internal clock from BCLK and use
+     * 32-bit I2S framing so BCLK runs at 1.024 MHz for 16 kHz stereo.
+     */
+    ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_CLK_MANAGER_REG01, 0xBF), TAG, "set clock source failed");
 
     ESP_RETURN_ON_ERROR(es8311_read_reg(ES8311_CLK_MANAGER_REG02, &regv), TAG, "read reg02 failed");
     regv &= 0x07;
     regv |= (0x01 - 1) << 5;
-    regv |= (0x00 << 3);
+    regv |= (0x02 << 3);
     ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_CLK_MANAGER_REG02, regv), TAG, "write reg02 failed");
 
     ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_CLK_MANAGER_REG03, 0x10), TAG, "write reg03 failed");
@@ -117,8 +122,8 @@ static esp_err_t configure_serial_port(void)
     reg00 &= 0xBF;
     ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_RESET_REG00, reg00), TAG, "write reset reg failed");
 
-    ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_SDPIN_REG09, 0x0C), TAG, "write sdpin failed");
-    ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_SDPOUT_REG0A, 0x0C), TAG, "write sdpout failed");
+    ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_SDPIN_REG09, 0x10), TAG, "write sdpin failed");
+    ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_SDPOUT_REG0A, 0x10), TAG, "write sdpout failed");
 
     ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_SYSTEM_REG0D, 0x01), TAG, "power analog failed");
     ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_SYSTEM_REG0E, 0x02), TAG, "enable pga failed");
@@ -153,7 +158,11 @@ esp_err_t vendor_es8311_init(const vendor_es8311_config_t *config, int sample_ra
     ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_RESET_REG00, 0x00), TAG, "reset clear failed");
     ESP_RETURN_ON_ERROR(es8311_write_reg(ES8311_RESET_REG00, 0x80), TAG, "power on failed");
 
-    ESP_RETURN_ON_ERROR(configure_clock_tree(sample_rate_hz, mclk_hz), TAG, "clock config failed");
+    if (mclk_hz != 0 && mclk_hz != 1024000) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    ESP_RETURN_ON_ERROR(configure_clock_tree(sample_rate_hz), TAG, "clock config failed");
     ESP_RETURN_ON_ERROR(configure_serial_port(), TAG, "serial config failed");
     ESP_RETURN_ON_ERROR(vendor_es8311_set_volume(60), TAG, "set volume failed");
 

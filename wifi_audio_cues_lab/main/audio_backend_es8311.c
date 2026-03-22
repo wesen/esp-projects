@@ -21,19 +21,26 @@
 #define AUDIO_I2C_PORT I2C_NUM_0
 #define AUDIO_I2S_PORT I2S_NUM_0
 #define AUDIO_SAMPLE_RATE_HZ 16000
-#define AUDIO_MCLK_MULTIPLE I2S_MCLK_MULTIPLE_256
-#define AUDIO_MCLK_HZ (AUDIO_SAMPLE_RATE_HZ * 256)
 #define AUDIO_TONE_AMPLITUDE 2200.0f
 #define AUDIO_ATTACK_RELEASE_MS 8
 #define AUDIO_BUFFER_FRAMES 128
 
-#define AUDIO_I2C_SDA GPIO_NUM_45
-#define AUDIO_I2C_SCL GPIO_NUM_0
-#define AUDIO_I2S_MCLK GPIO_NUM_11
-#define AUDIO_I2S_BCLK GPIO_NUM_17
-#define AUDIO_I2S_WS GPIO_NUM_3
-#define AUDIO_I2S_DOUT GPIO_NUM_48
-#define AUDIO_AMP_ENABLE GPIO_NUM_18
+/*
+ * AtomS3R-CAM AI Chatbot kit + Atomic Echo Base pin map.
+ * This differs from the standalone Atom EchoS3R board.
+ */
+#define AUDIO_I2C_SDA GPIO_NUM_38
+#define AUDIO_I2C_SCL GPIO_NUM_39
+#define AUDIO_I2S_BCLK GPIO_NUM_8
+#define AUDIO_I2S_WS GPIO_NUM_6
+#define AUDIO_I2S_DOUT GPIO_NUM_5
+#define AUDIO_I2S_DIN GPIO_NUM_7
+
+#define AUDIO_IO_EXPANDER_ADDR 0x43
+#define AUDIO_IO_EXPANDER_REG_IO_PP 0x07
+#define AUDIO_IO_EXPANDER_REG_IO_DIR 0x03
+#define AUDIO_IO_EXPANDER_REG_IO_OUT 0x05
+#define AUDIO_IO_EXPANDER_REG_IO_PULLUP 0x0D
 
 static const char *TAG = "audio_backend";
 
@@ -43,6 +50,17 @@ typedef struct {
 } audio_backend_state_t;
 
 static audio_backend_state_t s_state;
+
+static esp_err_t write_i2c_register(uint8_t device_address, uint8_t reg_addr, uint8_t value)
+{
+    const uint8_t buffer[2] = { reg_addr, value };
+    return i2c_master_write_to_device(
+        AUDIO_I2C_PORT,
+        device_address,
+        buffer,
+        sizeof(buffer),
+        pdMS_TO_TICKS(1000));
+}
 
 static esp_err_t install_i2c(void)
 {
@@ -76,13 +94,13 @@ static esp_err_t install_i2s(void)
 
     i2s_std_config_t std_config = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(AUDIO_SAMPLE_RATE_HZ),
-        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+        .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO),
         .gpio_cfg = {
-            .mclk = AUDIO_I2S_MCLK,
+            .mclk = I2S_GPIO_UNUSED,
             .bclk = AUDIO_I2S_BCLK,
             .ws = AUDIO_I2S_WS,
             .dout = AUDIO_I2S_DOUT,
-            .din = I2S_GPIO_UNUSED,
+            .din = AUDIO_I2S_DIN,
             .invert_flags = {
                 .mclk_inv = false,
                 .bclk_inv = false,
@@ -90,25 +108,36 @@ static esp_err_t install_i2s(void)
             },
         },
     };
-    std_config.clk_cfg.mclk_multiple = AUDIO_MCLK_MULTIPLE;
+    std_config.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_32BIT;
 
     ESP_RETURN_ON_ERROR(i2s_channel_init_std_mode(s_state.tx_handle, &std_config), TAG, "init std mode failed");
     ESP_RETURN_ON_ERROR(i2s_channel_enable(s_state.tx_handle), TAG, "enable tx channel failed");
     return ESP_OK;
 }
 
-static esp_err_t enable_amplifier(void)
+static esp_err_t initialize_output_expander(void)
 {
-    const gpio_config_t config = {
-        .pin_bit_mask = BIT64(AUDIO_AMP_ENABLE),
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-
-    ESP_RETURN_ON_ERROR(gpio_config(&config), TAG, "configure amp enable pin failed");
-    ESP_RETURN_ON_ERROR(gpio_set_level(AUDIO_AMP_ENABLE, 1), TAG, "enable amplifier failed");
+    /*
+     * The Atomic Echo Base uses a PI4IOE5V6408 I/O expander to gate mute and
+     * related output control. Mirror the bring-up sequence from M5Stack's
+     * Echo Base library and leave the output unmuted.
+     */
+    ESP_RETURN_ON_ERROR(
+        write_i2c_register(AUDIO_IO_EXPANDER_ADDR, AUDIO_IO_EXPANDER_REG_IO_PP, 0x00),
+        TAG,
+        "configure expander push-pull failed");
+    ESP_RETURN_ON_ERROR(
+        write_i2c_register(AUDIO_IO_EXPANDER_ADDR, AUDIO_IO_EXPANDER_REG_IO_PULLUP, 0xFF),
+        TAG,
+        "configure expander pullups failed");
+    ESP_RETURN_ON_ERROR(
+        write_i2c_register(AUDIO_IO_EXPANDER_ADDR, AUDIO_IO_EXPANDER_REG_IO_DIR, 0x6F),
+        TAG,
+        "configure expander directions failed");
+    ESP_RETURN_ON_ERROR(
+        write_i2c_register(AUDIO_IO_EXPANDER_ADDR, AUDIO_IO_EXPANDER_REG_IO_OUT, 0xFF),
+        TAG,
+        "unmute output path failed");
     return ESP_OK;
 }
 
@@ -123,10 +152,10 @@ esp_err_t audio_backend_es8311_init(void)
         return ESP_OK;
     }
 
-    ESP_RETURN_ON_ERROR(enable_amplifier(), TAG, "amp setup failed");
     ESP_RETURN_ON_ERROR(install_i2c(), TAG, "install i2c failed");
+    ESP_RETURN_ON_ERROR(initialize_output_expander(), TAG, "init output expander failed");
     ESP_RETURN_ON_ERROR(install_i2s(), TAG, "install i2s failed");
-    ESP_RETURN_ON_ERROR(vendor_es8311_init(&codec_config, AUDIO_SAMPLE_RATE_HZ, AUDIO_MCLK_HZ), TAG, "init codec failed");
+    ESP_RETURN_ON_ERROR(vendor_es8311_init(&codec_config, AUDIO_SAMPLE_RATE_HZ, 1024000), TAG, "init codec failed");
     ESP_RETURN_ON_ERROR(vendor_es8311_set_mute(false), TAG, "unmute codec failed");
 
     s_state.initialized = true;
@@ -136,7 +165,7 @@ esp_err_t audio_backend_es8311_init(void)
 
 esp_err_t audio_backend_es8311_play_frequency(float frequency_hz, uint32_t duration_ms)
 {
-    int16_t buffer[AUDIO_BUFFER_FRAMES * 2];
+    int32_t buffer[AUDIO_BUFFER_FRAMES * 2];
     size_t bytes_written = 0;
     uint32_t frames_remaining = (AUDIO_SAMPLE_RATE_HZ * duration_ms) / 1000;
     uint32_t total_frames = frames_remaining;
@@ -171,7 +200,7 @@ esp_err_t audio_backend_es8311_play_frequency(float frequency_hz, uint32_t durat
                 }
 
                 float sample = sinf(phase) * AUDIO_TONE_AMPLITUDE * envelope;
-                int16_t pcm = (int16_t)sample;
+                int32_t pcm = ((int32_t)sample) << 16;
                 buffer[i * 2] = pcm;
                 buffer[i * 2 + 1] = pcm;
                 phase += (2.0f * (float)M_PI * frequency_hz) / (float)AUDIO_SAMPLE_RATE_HZ;
