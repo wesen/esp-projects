@@ -40,11 +40,7 @@ static const char *TAG = "audio_cue_player";
 static audio_cue_player_state_t s_state;
 
 static const audio_note_step_t s_boot_steps[] = {
-    { AUDIO_NOTE_C4_HZ, 150 },
-    { AUDIO_NOTE_REST_HZ, 15 },
-    { AUDIO_NOTE_E4_HZ, 150 },
-    { AUDIO_NOTE_REST_HZ, 15 },
-    { AUDIO_NOTE_G4_HZ, 170 },
+    { AUDIO_NOTE_A4_HZ, 500 },
 };
 
 static const audio_note_step_t s_wifi_success_steps[] = {
@@ -56,11 +52,15 @@ static const audio_note_step_t s_wifi_success_steps[] = {
 };
 
 static const audio_note_step_t s_wifi_failure_steps[] = {
-    { AUDIO_NOTE_C4_HZ, 150 },
-    { AUDIO_NOTE_REST_HZ, 15 },
-    { AUDIO_NOTE_EB4_HZ, 150 },
-    { AUDIO_NOTE_REST_HZ, 15 },
-    { AUDIO_NOTE_G4_HZ, 170 },
+    { AUDIO_NOTE_G4_HZ, 70 },
+    { AUDIO_NOTE_REST_HZ, 30 },
+    { AUDIO_NOTE_G4_HZ, 70 },
+    { AUDIO_NOTE_REST_HZ, 30 },
+    { AUDIO_NOTE_G4_HZ, 90 },
+    { AUDIO_NOTE_REST_HZ, 10 },
+    { AUDIO_NOTE_EB4_HZ, 90 },
+    { AUDIO_NOTE_REST_HZ, 10 },
+    { AUDIO_NOTE_C4_HZ, 100 },
 };
 
 static const audio_cue_definition_t s_definitions[] = {
