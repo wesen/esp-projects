@@ -9,3 +9,5 @@
 - Set the first cue timing target to roughly `500 ms` per cue, kept timing data-driven for easy future tuning, and chose enqueue-time deduplication for identical pending cues
 - Locked in two more behavior details: deduplicate only against pending queue entries, and use separate data-driven note/timing tables per cue
 - Step 1: scaffolded `wifi_audio_cues_lab` as a new sibling project and committed the baseline as `da06e52`
+- Step 2: added the queued cue player, vendored ES8311/I2S playback backend, manual REPL cue commands, and Wi-Fi success/failure cue hooks in `e5d0132`
+- Updated the project playbook with the Atom EchoS3R pin map, manual cue commands, build steps, and the remaining on-device validation checklist

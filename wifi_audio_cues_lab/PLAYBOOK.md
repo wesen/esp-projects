@@ -1,12 +1,13 @@
 # Wi-Fi Audio Cues Playbook
 
-This playbook will explain the working setup for `wifi_audio_cues_lab`.
+This playbook explains the current setup for `wifi_audio_cues_lab`.
 
 ## Purpose
 
 `wifi_audio_cues_lab` is a small ESP-IDF sample project for configuring Wi-Fi
 station connectivity from a console REPL and playing short audio cues for boot,
-successful Wi-Fi connection, and failed connection attempts.
+successful Wi-Fi connection, and failed connection attempts on the M5Stack
+AtomS3R-CAM AI Chatbot kit.
 
 Known working assumptions:
 - target chip: `ESP32-S3`
@@ -15,25 +16,54 @@ Known working assumptions:
 - current local monitor path: `/dev/cu.usbmodem2101`
 - runtime Wi-Fi state stays app-managed
 - persistence is explicit and app-managed in NVS namespace `wifi_repl`
+- audio output path is the Atom EchoS3R base: `ES8311` codec + `NS4150B`
+  amplifier + onboard speaker
+
+## Hardware Pin Map
+
+The vendored audio backend is currently wired to the Atom EchoS3R pin map from
+the vendor docs:
+
+- `G45` I2C SDA
+- `G0` I2C SCL
+- `G48` I2S DOUT
+- `G3` I2S WS
+- `G17` I2S BCLK
+- `G11` I2S MCLK
+- `G18` amplifier enable
+
+The current backend only uses playback. Microphone input is left for future
+work.
 
 ## Key Files
 
 - `sdkconfig.defaults`
   Source-controlled target, flash, and console defaults.
 - `main/repl_main.c`
-  NVS init, boot profile restore, REPL prompt, and console transport setup.
+  NVS init, audio cue player init, boot cue enqueue, boot profile restore,
+  REPL prompt, and console transport setup.
 - `main/wifi_manager.c`
-  Wi-Fi init, scan, join, disconnect, status, NVS save/load/clear, and boot
-  auto-connect.
+  Wi-Fi init, scan, join, disconnect, status, NVS save/load/clear, boot
+  auto-connect, and success/failure event callbacks.
 - `main/cmd_wifi_lab.c`
-  REPL command registration and user-facing command output.
+  REPL Wi-Fi command registration and user-facing command output.
+- `main/cmd_audio_cues.c`
+  Manual cue commands for bring-up and queue testing.
+- `main/audio_cue_player.c`
+  Data-driven cue definitions, pending-only deduplication, queueing, and the
+  playback task.
+- `main/audio_backend_es8311.c`
+  I2C, I2S, amplifier, and sample generation backend for the speaker path.
+- `main/vendor_es8311.c`
+  Minimal vendored ES8311 bring-up adapted from Espressif's `esp-bsp`
+  component.
 
 ## Shell Setup
 
 From the project directory:
 
 ```bash
-cd /Users/kball/git/embedded/esp/projects/wifi_repl_lab
+cd /Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab
 source ../../esp-idf/export.sh
 ```
 
@@ -53,41 +83,62 @@ idf.py -p /dev/cu.usbmodem2101 flash monitor
 ```
 
 Expected boot output includes:
-- `Project name: wifi_repl_lab`
+- `Project name: wifi_audio_cues_lab`
 - `Console transport: USB Serial/JTAG`
+- `audio_backend: audio backend ready`
 - either `saved Wi-Fi profile restored`, `saved Wi-Fi profile restored and connected`, or `no saved Wi-Fi profile`
-- `wifi_repl>`
+- `wifi_audio>`
 
 Exit the monitor with `Ctrl+]`.
 
-## First Working Session
+## First Audio Session
 
-Use this flow to confirm the REPL and Wi-Fi path are healthy:
+Use this flow to confirm the REPL and audio path are healthy:
 
 ```text
 help
+cue_boot
+cue_success
+cue_failure
+```
+
+Expected behavior:
+- each command prints `queued ...`
+- the device should play the boot cue and the two Wi-Fi outcome cues in order
+- repeated identical commands issued while a cue is pending should not pile up
+  duplicate pending entries
+
+## Wi-Fi Validation Session
+
+Use this flow to confirm the Wi-Fi-triggered cues:
+
+```text
 wifi_status
 wifi_scan
 wifi_join MyNetwork hunter2
 wifi_status
 ```
 
-Expected behavior:
-- `wifi_scan` prints a numbered AP list with RSSI and auth mode
+Expected success behavior:
 - `wifi_join` prints `connecting to '...'`, then `connected`, then an IPv4
   address on success
-- `wifi_status` shows `initialized: yes`, `mode: STA`, and `connected: yes`
+- a success cue should play after the IP acquisition path
+- `wifi_status` should show `connected: yes`
 
-For an open network:
+To exercise the failure path, try incorrect credentials or an unreachable SSID:
 
 ```text
-wifi_join OpenNetwork
+wifi_join WrongNetwork badpass
 ```
+
+Expected failure behavior:
+- `wifi_join` should eventually print a failure or timeout
+- a failure cue should play after retry budget exhaustion or timeout
 
 ## Persistence Workflow
 
-This project uses explicit save/load behavior. Joining a network does not save
-it automatically.
+This project still uses explicit save/load behavior. Joining a network does not
+save it automatically.
 
 Working persistence flow:
 
@@ -103,41 +154,6 @@ Then reboot the board and watch the boot log. On a successful restore path you
 should see one of these messages:
 - `saved Wi-Fi profile restored`
 - `saved Wi-Fi profile restored and connected`
-
-After reboot, confirm the restored state:
-
-```text
-wifi_status
-```
-
-Expected status after a saved and auto-connect-enabled profile:
-- `have_credentials: yes`
-- `saved_profile: yes`
-- `auto_connect: yes`
-- `connected: yes`
-
-If you want the saved profile loaded into runtime state without connecting:
-
-```text
-wifi_load
-wifi_status
-```
-
-If you want to remove persisted credentials:
-
-```text
-wifi_clear
-wifi_status
-```
-
-Important behavior:
-- `wifi_save` stores the current runtime SSID/password plus `auto_connect`
-- `wifi_load` loads saved credentials into runtime state but does not connect
-- `wifi_clear` clears the saved profile and disables saved auto-connect
-- `wifi_clear` does not forcibly disconnect a live session
-- `wifi_autoconnect on|off` updates the saved boot preference in NVS
-- boot auto-connect only happens if a saved profile exists and `auto_connect`
-  is enabled
 
 ## Command Reference
 
@@ -168,16 +184,6 @@ Prints current Wi-Fi manager state.
 ```text
 wifi_status
 ```
-
-Useful fields:
-- `have_credentials`
-- `saved_profile`
-- `auto_connect`
-- `connected`
-- `ssid`
-- `mode`
-- `ipv4`
-- `last_disconnect_reason`
 
 ### `wifi_disconnect`
 
@@ -220,6 +226,47 @@ wifi_autoconnect on
 wifi_autoconnect off
 ```
 
+### `cue_boot`
+
+Queues the boot cue manually.
+
+```text
+cue_boot
+```
+
+### `cue_success`
+
+Queues the Wi-Fi success cue manually.
+
+```text
+cue_success
+```
+
+### `cue_failure`
+
+Queues the Wi-Fi failure cue manually.
+
+```text
+cue_failure
+```
+
+## Cue Definitions
+
+The current cues are data-driven tables in `main/audio_cue_player.c`:
+
+- boot: `C4 -> E4 -> G4`
+- Wi-Fi success: `C4 -> E4 -> G4`
+- Wi-Fi failure: `C4 -> Eb4 -> G4`
+
+Each cue currently targets about `500 ms` total duration using note and rest
+steps stored in separate per-cue tables.
+
+Queue behavior:
+- the current cue is never interrupted
+- new cues queue behind the currently playing cue
+- identical pending cues are deduplicated at enqueue time
+- deduplication does not suppress the cue currently playing
+
 ## Console Transport Confirmation
 
 The console REPL only works correctly if the resolved build config and the code
@@ -243,9 +290,6 @@ Meaning:
 - `sdkconfig.defaults` is the intended baseline
 - `sdkconfig` is the generated config actually used by the build
 
-This matters because console transport changes can appear to be ignored if the
-old `sdkconfig` still says UART.
-
 If you change `sdkconfig.defaults`, regenerate `sdkconfig` explicitly:
 
 ```bash
@@ -260,35 +304,13 @@ Then confirm the resolved console config:
 rg "CONFIG_ESP_CONSOLE_(UART|USB_SERIAL_JTAG|SECONDARY)" sdkconfig
 ```
 
-Expected values include:
+## Current Validation State
 
-```text
-# CONFIG_ESP_CONSOLE_UART_DEFAULT is not set
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
-CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG_ENABLED=y
-CONFIG_ESP_CONSOLE_UART_NUM=-1
-```
+What is already validated:
+- `idf.py reconfigure build` passes for this project on ESP-IDF v5.1
+- the binary still fits within the `2MB` image header convention
 
-## Troubleshooting
-
-If the REPL prompt appears but typed commands do not behave correctly:
-- check the boot log for `Console transport: USB Serial/JTAG`
-- inspect `sdkconfig`, not just `sdkconfig.defaults`
-- regenerate `sdkconfig` if defaults changed after the first build
-
-If `wifi_join` fails:
-- run `wifi_scan` first to confirm the AP is visible
-- check password and auth mode
-- run `wifi_status`
-- inspect `last_disconnect_reason`
-
-If boot restore does not reconnect:
-- run `wifi_status` and check `saved_profile` and `auto_connect`
-- remember that `wifi_join` alone does not persist anything
-- use `wifi_save` and `wifi_autoconnect on`, then reboot again
-
-If Git shows local ESP-IDF build noise:
-- do not commit `sdkconfig`
-- do not commit `build/`
-- keep `sdkconfig.defaults` under source control
+What still needs on-device confirmation:
+- speaker output is audible with the current vendored ES8311 setup
+- success and failure cues fire on real Wi-Fi outcomes
+- queue ordering and deduplication are audible and match expectations
