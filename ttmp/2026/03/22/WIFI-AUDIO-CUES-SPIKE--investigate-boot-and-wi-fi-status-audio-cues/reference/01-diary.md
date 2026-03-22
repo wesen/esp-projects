@@ -31,7 +31,7 @@ Summary: |
     Step-by-step implementation diary for `wifi_audio_cues_lab`, covering the
     vendored audio approach, Wi-Fi cue integration, build/test outcomes, and
     review guidance.
-LastUpdated: 2026-03-22T13:14:00-07:00
+LastUpdated: 2026-03-22T14:02:00-07:00
 WhatFor: |
     Capture what changed, why, what worked, what failed, and how to review the
     implementation of the Wi-Fi audio cues lab.
@@ -247,7 +247,7 @@ using the output I/O expander instead of a fake direct amp-enable GPIO.
 
 **Inferred user intent:** Get from a compiling project to a project that can actually initialize audio on the target board.
 
-**Commit (code):** pending
+**Commit (code):** `a4fe150` — `fix(audio): use atomic echo base pin map`
 
 ### What I did
 - Read the failing boot log and identified that the backend died on the first ES8311 I2C write
@@ -312,6 +312,219 @@ using the output I/O expander instead of a fake direct amp-enable GPIO.
   - uses I2S on `G5/G6/G7/G8`
   - uses the `PI4IOE5V6408` expander at `0x43` to unmute the output path
   - uses BCLK-sourced ES8311 clocking with 32-bit serial framing assumptions
+
+## Usage Examples
+
+## Step 4: Add Direct Audio Diagnostics And Tone Probing
+
+Once the backend initialized cleanly, the next problem shifted from "not
+initialized" to "initialized but silent". I added a narrow diagnostic path so
+we could separate codec bring-up from cue-player behavior instead of guessing
+at the whole stack at once.
+
+This step exposed two useful truths quickly: the codec and expander were
+reachable over I2C, and a direct sustained tone could be used as the simplest
+human validation path before retuning the actual cue tables.
+
+### Prompt Context
+
+**User prompt (verbatim):** "Yes do"
+
+**Assistant interpretation:** Add the requested `audio_diag` and direct tone commands to debug the silent playback path.
+
+**Inferred user intent:** Prove whether the backend is alive and make it easy to validate speaker output without going through the queued cue path.
+
+**Commit (code):** `c8dc56b` — `feat(audio): add backend diagnostics commands`
+
+### What I did
+- Added `audio_diag` to dump core backend state, I2C/I2S pin assignments, expander registers, and key ES8311 registers
+- Added `tone [hz] [ms]` to drive a direct synthesized tone through the backend
+- Left the cue queue intact and kept the new commands as bring-up-only helpers
+- Rebuilt the project with `source ../../esp-idf/export.sh && idf.py build`
+
+### Why
+- The live log already showed queued cues being accepted, so the remaining uncertainty was the physical audio path rather than command registration
+- A direct tone command is the fastest way to prove speaker output and perceived loudness without the shorter cue envelopes masking the result
+- Register dumps help separate "wrong board wiring" from "muted output" from "bad tone synthesis"
+
+### What worked
+- The build passed after adding the new commands
+- The user was able to run `audio_diag`, `tone`, and `tone 880 2000`
+- `audio_diag` showed the backend was initialized and the codec/expander registers were readable
+- The user reported hearing both direct tones, which confirmed the physical output path was now functional
+
+### What didn't work
+- The queued cue commands were still effectively inaudible even though the backend was alive
+- No firmware crash or command error occurred, but the practical outcome was still "too quiet to use" for the target cues
+
+### What I learned
+- The silent-cue problem was not transport, queueing, or codec reachability
+- Direct tone playback is a much better bring-up primitive than a short melodic cue because it removes ambiguity about timing and envelope
+- The diagnostics confirmed that backend debugging could shift from wiring/init to gain and cue-shape tuning
+
+### What was tricky to build
+- Choosing a small set of registers worth printing without turning `audio_diag` into a noisy dump of the whole codec map
+- Keeping the diagnostic path reusable without letting it become part of the normal product surface
+
+### What warrants a second pair of eyes
+- Whether the selected ES8311 registers in `audio_diag` are the most useful long-term bring-up set
+- Whether the direct tone path should eventually share more code with the queued cue renderer to avoid drift
+
+### What should be done in the future
+- Retune playback gain now that the backend is confirmed audible
+- Recheck the cue-note balance once gain is in a usable range
+
+### Code review instructions
+- Start with `/Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab/main/cmd_audio_cues.c`
+- Then inspect `/Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab/main/audio_backend_es8311.c`
+- Validation for this step:
+  - `cd /Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab`
+  - `source ../../esp-idf/export.sh`
+  - `idf.py build`
+  - In the REPL: `audio_diag`, `tone`, `tone 880 2000`
+
+### Technical details
+- Observed diagnostic output during bring-up:
+  - `audio_initialized: yes`
+  - `i2c_pins: sda=38 scl=39`
+  - `i2s_pins: dout=5 din=7 ws=6 bclk=8`
+  - `codec[0x31]: 0x00`
+  - `codec[0x32]: 0x98`
+- New manual commands:
+  - `audio_diag`
+  - `tone [hz] [ms]`
+
+## Step 5: Boost Cue Playback Into An Audible Range
+
+After the diagnostic commands proved the speaker path worked, the next change
+was a deliberate gain increase so the short boot and Wi-Fi cues would actually
+be noticeable. The earlier settings were technically correct but not useful in
+practice because the cue envelopes disappeared at normal listening distance.
+
+This step intentionally favored audibility over comfort. It was a bring-up
+move, not the final product tuning, and it succeeded in making the boot cue
+obviously audible on the target device.
+
+### Prompt Context
+
+**User prompt (verbatim):** "ok I heard boot! It is now too loud. Somewhere in between."
+
+**Assistant interpretation:** The previous gain increase overshot; record that context because it explains why the next tuning step is a reduction rather than a new backend fix.
+
+**Inferred user intent:** Find a practical middle ground where tones and cues are clearly audible without being harsh.
+
+**Commit (code):** `c461e49` — `fix(audio): boost cue playback gain`
+
+### What I did
+- Increased the synthesized tone amplitude in `main/audio_backend_es8311.c`
+- Increased the codec volume setting in `main/vendor_es8311.c`
+- Rebuilt and handed the firmware back for live listening tests
+
+### Why
+- The direct tone diagnostics showed the backend worked, so louder cue playback was the shortest path to confirm that the melodic path worked too
+- A temporary overshoot is acceptable during bring-up because it reveals whether the cue player is fundamentally healthy
+
+### What worked
+- The user confirmed `cue_boot` became audible after this gain increase
+- The tone command and the boot cue were both now clearly present on hardware
+
+### What didn't work
+- The resulting playback level was too loud for normal use
+- This was not a backend failure, but it was still a usability failure that required another tuning pass
+
+### What I learned
+- The cue path and direct tone path share enough of the backend that gain changes affect both predictably
+- The project needed a midpoint, not another structural change
+
+### What was tricky to build
+- Balancing cue audibility with direct-tone comfort on hardware without a calibrated reference level
+
+### What warrants a second pair of eyes
+- Whether future tuning should expose a configurable gain constant instead of hard-coding the current values
+
+### What should be done in the future
+- Reduce both amplitude and codec volume to land between the too-quiet and too-loud extremes
+
+### Code review instructions
+- Inspect `/Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab/main/audio_backend_es8311.c`
+- Inspect `/Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab/main/vendor_es8311.c`
+- Validation for this step:
+  - flash the firmware
+  - run `tone`
+  - run `cue_boot`
+
+### Technical details
+- The louder bring-up settings were:
+  - `AUDIO_TONE_AMPLITUDE 10000.0f`
+  - `vendor_es8311_set_volume(100)`
+
+## Step 6: Retune Playback Gain To A Midpoint
+
+With the hardware path proven and the overly loud bring-up settings identified,
+I pulled the gain back to a midpoint instead of continuing to change cue shape.
+This keeps the fix targeted: the project already had the right plumbing, it
+just needed more reasonable output levels for both direct tones and queued
+cues.
+
+This is deliberately a small tuning step. It reduces both the synthesized
+sample amplitude and the codec-side volume so neither path dominates the other,
+while staying above the original "too quiet to hear confidently" threshold.
+
+### Prompt Context
+
+**User prompt (verbatim):** "Tone also too loud."
+
+**Assistant interpretation:** Reduce the current playback gain to a middle level that keeps cues audible but less harsh.
+
+**Inferred user intent:** Stabilize the audio tuning now that the backend is working, without reopening the larger audio design.
+
+**Commit (code):** `478e668` — `fix(audio): reduce playback gain`
+
+### What I did
+- Lowered `AUDIO_TONE_AMPLITUDE` in `main/audio_backend_es8311.c` from `10000.0f` to `6500.0f`
+- Lowered the codec volume in `main/vendor_es8311.c` from `100` to `80`
+- Rebuilt with `source ../../esp-idf/export.sh && idf.py build`
+
+### Why
+- Both `tone` and `cue_boot` were confirmed audible, so the remaining problem was straightforward loudness tuning
+- Reducing both synthesis amplitude and codec volume is safer than changing only one side because it preserves headroom at both stages
+
+### What worked
+- `idf.py build` passed with the lower gain settings
+- The change stayed isolated to the two audio gain constants and did not disturb the rest of the audio path
+
+### What didn't work
+- The previous loudness setting overshot the usable range on the target hardware
+- Final hardware listening validation for this midpoint still needs to be confirmed after reflashing
+
+### What I learned
+- The audible working range on this speaker path is fairly narrow, so direct hardware feedback matters more than paper assumptions
+- Small changes to both codec volume and synthesized amplitude are enough to move the perceived level materially
+
+### What was tricky to build
+- Picking a midpoint without overfitting to one cue or one listening distance
+- Keeping the tuning change narrow so it remains easy to back out or retune later
+
+### What warrants a second pair of eyes
+- Whether `80` codec volume and `6500` sample amplitude still leave enough headroom for the success and failure cues, not just `tone` and `cue_boot`
+
+### What should be done in the future
+- Reflash and compare `tone`, `cue_boot`, `cue_success`, and `cue_failure`
+- If the midpoint is still off, consider exposing a single shared gain constant for faster retuning
+
+### Code review instructions
+- Inspect `/Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab/main/audio_backend_es8311.c`
+- Inspect `/Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab/main/vendor_es8311.c`
+- Validation for this step:
+  - `cd /Users/kball/git/embedded/esp/projects/wifi_audio_cues_lab`
+  - `source ../../esp-idf/export.sh`
+  - `idf.py build`
+  - flash and run `tone`, `cue_boot`, `cue_success`, and `cue_failure`
+
+### Technical details
+- New midpoint settings:
+  - `AUDIO_TONE_AMPLITUDE 6500.0f`
+  - `vendor_es8311_set_volume(80)`
 
 ## Usage Examples
 

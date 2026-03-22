@@ -12,3 +12,6 @@
 - Step 2: added the queued cue player, vendored ES8311/I2S playback backend, manual REPL cue commands, and Wi-Fi success/failure cue hooks in `e5d0132`
 - Updated the project playbook with the Atom EchoS3R pin map, manual cue commands, build steps, and the remaining on-device validation checklist
 - Step 3: corrected the audio backend to use the `AtomS3R-CAM + Atomic Echo Base` pin map and I/O-expander unmute path after boot logs showed the original standalone EchoS3R assumptions were wrong
+- Step 4: added `audio_diag` and direct `tone` commands to separate backend bring-up from cue-player debugging in `c8dc56b`
+- Step 5: boosted playback gain enough to make `cue_boot` audibly confirm the cue path in `c461e49`
+- Step 6: reduced both codec volume and synthesized tone amplitude to a midpoint after hardware feedback showed the previous gain was too loud in `478e668`
