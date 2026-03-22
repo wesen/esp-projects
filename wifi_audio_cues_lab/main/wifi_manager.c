@@ -44,9 +44,18 @@ typedef struct {
     char password[sizeof(((wifi_sta_config_t *)0)->password)];
     esp_ip4_addr_t ipv4_addr;
     wifi_err_reason_t last_disconnect_reason;
+    wifi_manager_event_callback_t event_callback;
+    void *event_callback_context;
 } wifi_manager_state_t;
 
 static wifi_manager_state_t s_state;
+
+static void notify_manager_event(wifi_manager_event_t event)
+{
+    if (s_state.event_callback != NULL) {
+        s_state.event_callback(event, s_state.event_callback_context);
+    }
+}
 
 static const char *authmode_to_string(wifi_auth_mode_t authmode)
 {
@@ -94,6 +103,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         }
 
         xEventGroupSetBits(s_state.event_group, WIFI_MANAGER_FAILED_BIT);
+        if (s_state.connect_in_progress) {
+            notify_manager_event(WIFI_MANAGER_EVENT_CONNECT_FAILED);
+        }
         ESP_LOGI(TAG, "station disconnected, reason=%d", event->reason);
         return;
     }
@@ -106,6 +118,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         s_state.ipv4_addr = event->ip_info.ip;
         xEventGroupClearBits(s_state.event_group, WIFI_MANAGER_FAILED_BIT);
         xEventGroupSetBits(s_state.event_group, WIFI_MANAGER_CONNECTED_BIT);
+        notify_manager_event(WIFI_MANAGER_EVENT_CONNECTED);
         ESP_LOGI(TAG, "got ip:" IPSTR, IP2STR(&event->ip_info.ip));
     }
 }
@@ -274,6 +287,7 @@ esp_err_t wifi_manager_connect(uint32_t timeout_ms, bool *connected)
     if (bits & WIFI_MANAGER_FAILED_BIT) {
         return ESP_FAIL;
     }
+    notify_manager_event(WIFI_MANAGER_EVENT_CONNECT_FAILED);
     return ESP_ERR_TIMEOUT;
 }
 
@@ -293,6 +307,13 @@ esp_err_t wifi_manager_disconnect(void)
     ESP_RETURN_ON_ERROR(err, TAG, "disconnect failed");
     s_state.connected = false;
     s_state.ipv4_addr.addr = 0;
+    return ESP_OK;
+}
+
+esp_err_t wifi_manager_set_event_callback(wifi_manager_event_callback_t callback, void *context)
+{
+    s_state.event_callback = callback;
+    s_state.event_callback_context = context;
     return ESP_OK;
 }
 

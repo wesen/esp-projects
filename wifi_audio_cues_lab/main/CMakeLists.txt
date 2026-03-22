@@ -1,5 +1,9 @@
 idf_component_register(
     SRCS
+        "audio_backend_es8311.c"
+        "audio_cue_player.c"
+        "cmd_audio_cues.c"
+        "vendor_es8311.c"
         "repl_main.c"
         "wifi_manager.c"
         "cmd_wifi_lab.c"
@@ -7,6 +11,7 @@ idf_component_register(
         "."
     REQUIRES
         console
+        driver
         esp_event
         esp_netif
         esp_wifi

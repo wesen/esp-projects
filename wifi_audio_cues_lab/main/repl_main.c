@@ -5,6 +5,8 @@
 #include "esp_log.h"
 #include "nvs_flash.h"
 
+#include "audio_cue_player.h"
+#include "cmd_audio_cues.h"
 #include "cmd_wifi_lab.h"
 #include "wifi_manager.h"
 
@@ -21,6 +23,28 @@ static void initialize_nvs(void)
     ESP_ERROR_CHECK(err);
 }
 
+static void wifi_audio_event_handler(wifi_manager_event_t event, void *context)
+{
+    (void)context;
+
+    audio_cue_id_t cue_id = AUDIO_CUE_WIFI_FAILURE;
+    switch (event) {
+    case WIFI_MANAGER_EVENT_CONNECTED:
+        cue_id = AUDIO_CUE_WIFI_SUCCESS;
+        break;
+    case WIFI_MANAGER_EVENT_CONNECT_FAILED:
+        cue_id = AUDIO_CUE_WIFI_FAILURE;
+        break;
+    default:
+        return;
+    }
+
+    esp_err_t err = audio_cue_player_enqueue(cue_id);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "failed to enqueue %s cue: %s", audio_cue_player_name(cue_id), esp_err_to_name(err));
+    }
+}
+
 void app_main(void)
 {
     esp_console_repl_t *repl = NULL;
@@ -29,6 +53,14 @@ void app_main(void)
     bool connected = false;
 
     initialize_nvs();
+    esp_err_t audio_err = audio_cue_player_init();
+    if (audio_err != ESP_OK) {
+        ESP_LOGW(TAG, "audio cue player unavailable: %s", esp_err_to_name(audio_err));
+    } else {
+        ESP_ERROR_CHECK(wifi_manager_set_event_callback(wifi_audio_event_handler, NULL));
+        ESP_ERROR_CHECK(audio_cue_player_enqueue(AUDIO_CUE_BOOT));
+    }
+
     ESP_ERROR_CHECK(wifi_manager_restore_profile(BOOT_AUTOCONNECT_TIMEOUT_MS, &loaded, &connected));
     if (loaded && connected) {
         ESP_LOGI(TAG, "saved Wi-Fi profile restored and connected");
@@ -42,6 +74,7 @@ void app_main(void)
     repl_config.max_cmdline_length = 256;
 
     esp_console_register_help_command();
+    register_audio_cue_commands();
     register_wifi_lab_commands();
 
     ESP_LOGI(TAG, "Starting Wi-Fi audio cues lab");
