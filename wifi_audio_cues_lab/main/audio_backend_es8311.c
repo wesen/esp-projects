@@ -241,6 +241,60 @@ bool audio_backend_es8311_is_initialized(void)
     return s_state.initialized;
 }
 
+esp_err_t audio_backend_es8311_play_pcm_buffer(const int16_t *samples, size_t count)
+{
+    if (!s_state.initialized) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (samples == NULL || count == 0) {
+        return ESP_OK;
+    }
+
+    size_t bytes_written = 0;
+    size_t frames_remaining = count;
+    const uint32_t total_frames = count;
+    const uint32_t ramp_frames = (AUDIO_SAMPLE_RATE_HZ * AUDIO_ATTACK_RELEASE_MS) / 1000;
+
+    while (frames_remaining > 0) {
+        uint32_t chunk_frames = frames_remaining > AUDIO_BUFFER_FRAMES ? AUDIO_BUFFER_FRAMES : frames_remaining;
+        /* buffer is sized for stereo frames (2 × int32 per frame) */
+        int32_t buffer[AUDIO_BUFFER_FRAMES * 2];
+        memset(buffer, 0, sizeof(buffer));
+
+        for (uint32_t i = 0; i < chunk_frames; ++i) {
+            uint32_t frame_index = total_frames - frames_remaining + i;
+
+            /* Envelope: ramp up on first ramp_frames, ramp down on last ramp_frames */
+            float envelope = 1.0f;
+            if (ramp_frames > 0 && frame_index < ramp_frames) {
+                envelope = (float)frame_index / (float)ramp_frames;
+            }
+            if (ramp_frames > 0 && frame_index + ramp_frames > total_frames) {
+                uint32_t release_index = total_frames - frame_index;
+                float release = (float)release_index / (float)ramp_frames;
+                if (release < envelope) {
+                    envelope = release;
+                }
+            }
+
+            /* Mono sample upmixed to stereo: L = R = mono */
+            int32_t mono_sample = (int32_t)samples[frame_index];
+            int32_t pcm = (int32_t)((float)mono_sample * envelope);
+            /* I2S slot is 32-bit; upper 16 bits hold the signed 16-bit sample */
+            buffer[i * 2]     = pcm << 16;
+            buffer[i * 2 + 1] = pcm << 16;
+        }
+
+        ESP_RETURN_ON_ERROR(
+            i2s_channel_write(s_state.tx_handle, buffer, chunk_frames * sizeof(buffer[0]) * 2, &bytes_written, portMAX_DELAY),
+            TAG,
+            "write PCM failed");
+        frames_remaining -= chunk_frames;
+    }
+
+    return ESP_OK;
+}
+
 esp_err_t audio_backend_es8311_print_diagnostics(void)
 {
     static const uint8_t codec_registers[] = {
