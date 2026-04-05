@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 
 #include "esp_check.h"
 #include "esp_log.h"
@@ -21,20 +22,36 @@
 #define AUDIO_CUE_QUEUE_CAPACITY 8
 #define AUDIO_CUE_TASK_STACK_WORDS 4096
 
+/*
+ * A queue entry carries either a tone cue (samples == NULL) or a PCM
+ * sample cue (samples != NULL, count > 0). The cue_id is used for naming
+ * and deduplication only — for sample cues, playback uses the caller's
+ * sample pointer directly.
+ */
+typedef struct {
+    audio_cue_id_t cue_id;
+    const int16_t *samples;  /* NULL for tone cues, non-NULL for PCM cues */
+    size_t count;            /* 0 for tone cues, sample count for PCM cues */
+} audio_cue_queue_entry_t;
+
 typedef struct {
     bool initialized;
     SemaphoreHandle_t mutex;
     TaskHandle_t task_handle;
-    audio_cue_id_t pending[AUDIO_CUE_QUEUE_CAPACITY];
+    audio_cue_queue_entry_t pending[AUDIO_CUE_QUEUE_CAPACITY];
     size_t head;
     size_t count;
 } audio_cue_player_state_t;
 
+/*
+ * Tone cue definitions — static compile-time tables of (frequency, duration)
+ * step pairs, used only for AUDIO_CUE_TYPE_TONE entries.
+ */
 typedef struct {
     const audio_note_step_t *steps;
     size_t step_count;
     const char *name;
-} audio_cue_definition_t;
+} audio_cue_tone_definition_t;
 
 static const char *TAG = "audio_cue_player";
 static audio_cue_player_state_t s_state;
@@ -63,7 +80,7 @@ static const audio_note_step_t s_wifi_failure_steps[] = {
     { AUDIO_NOTE_C4_HZ, 100 },
 };
 
-static const audio_cue_definition_t s_definitions[] = {
+static const audio_cue_tone_definition_t s_tone_definitions[] = {
     [AUDIO_CUE_BOOT] = {
         .steps = s_boot_steps,
         .step_count = sizeof(s_boot_steps) / sizeof(s_boot_steps[0]),
@@ -81,54 +98,75 @@ static const audio_cue_definition_t s_definitions[] = {
     },
 };
 
-static bool is_valid_cue(audio_cue_id_t cue_id)
+static bool is_valid_cue_id(audio_cue_id_t cue_id)
 {
-    return cue_id >= AUDIO_CUE_BOOT && cue_id <= AUDIO_CUE_WIFI_FAILURE;
+    return cue_id >= AUDIO_CUE_BOOT && cue_id < AUDIO_CUE_COUNT;
 }
 
 const char *audio_cue_player_name(audio_cue_id_t cue_id)
 {
-    if (!is_valid_cue(cue_id)) {
+    if (!is_valid_cue_id(cue_id)) {
         return "unknown";
     }
-    return s_definitions[cue_id].name;
+    return s_tone_definitions[cue_id].name;
 }
 
+/*
+ * Deduplication: scan the pending queue for a matching cue_id.
+ * Both tone and PCM sample entries with the same cue_id are considered
+ * equivalent for deduplication purposes — we never queue two copies of
+ * the same cue regardless of type.
+ */
 static bool pending_contains(audio_cue_id_t cue_id)
 {
     for (size_t i = 0; i < s_state.count; ++i) {
         size_t index = (s_state.head + i) % AUDIO_CUE_QUEUE_CAPACITY;
-        if (s_state.pending[index] == cue_id) {
+        if (s_state.pending[index].cue_id == cue_id) {
             return true;
         }
     }
     return false;
 }
 
-static bool pop_pending(audio_cue_id_t *cue_id)
+/*
+ * Pop the head of the ring buffer into *out. Returns false if the
+ * queue is empty.
+ */
+static bool pop_pending(audio_cue_queue_entry_t *out)
 {
-    if (cue_id == NULL || s_state.count == 0) {
+    if (out == NULL || s_state.count == 0) {
         return false;
     }
 
-    *cue_id = s_state.pending[s_state.head];
+    *out = s_state.pending[s_state.head];
     s_state.head = (s_state.head + 1) % AUDIO_CUE_QUEUE_CAPACITY;
     s_state.count--;
     return true;
 }
 
-static esp_err_t play_cue(audio_cue_id_t cue_id)
+/*
+ * Play a tone cue by stepping through its frequency/duration table.
+ */
+static esp_err_t play_tone_cue(audio_cue_id_t cue_id)
 {
-    const audio_cue_definition_t *definition = &s_definitions[cue_id];
-    for (size_t i = 0; i < definition->step_count; ++i) {
+    const audio_cue_tone_definition_t *def = &s_tone_definitions[cue_id];
+    for (size_t i = 0; i < def->step_count; ++i) {
         ESP_RETURN_ON_ERROR(
-            audio_backend_es8311_play_frequency(definition->steps[i].frequency_hz, definition->steps[i].duration_ms),
+            audio_backend_es8311_play_frequency(def->steps[i].frequency_hz, def->steps[i].duration_ms),
             TAG,
             "play %s step %u failed",
-            definition->name,
+            def->name,
             (unsigned int)i);
     }
     return ESP_OK;
+}
+
+/*
+ * Play a PCM sample cue by passing samples directly to the I2S backend.
+ */
+static esp_err_t play_sample_cue(const int16_t *samples, size_t count)
+{
+    return audio_backend_es8311_play_pcm_buffer(samples, count);
 }
 
 static void audio_cue_task(void *arg)
@@ -139,22 +177,29 @@ static void audio_cue_task(void *arg)
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 
         while (true) {
-            audio_cue_id_t cue_id = AUDIO_CUE_BOOT;
+            audio_cue_queue_entry_t entry;
 
             if (xSemaphoreTake(s_state.mutex, portMAX_DELAY) != pdTRUE) {
                 continue;
             }
-            bool have_cue = pop_pending(&cue_id);
+            bool have_entry = pop_pending(&entry);
             xSemaphoreGive(s_state.mutex);
 
-            if (!have_cue) {
+            if (!have_entry) {
                 break;
             }
 
-            ESP_LOGI(TAG, "playing cue: %s", audio_cue_player_name(cue_id));
-            esp_err_t err = play_cue(cue_id);
+            ESP_LOGI(TAG, "playing cue: %s", audio_cue_player_name(entry.cue_id));
+
+            esp_err_t err;
+            if (entry.samples != NULL && entry.count > 0) {
+                err = play_sample_cue(entry.samples, entry.count);
+            } else {
+                err = play_tone_cue(entry.cue_id);
+            }
+
             if (err != ESP_OK) {
-                ESP_LOGE(TAG, "cue %s failed: %s", audio_cue_player_name(cue_id), esp_err_to_name(err));
+                ESP_LOGE(TAG, "cue %s failed: %s", audio_cue_player_name(entry.cue_id), esp_err_to_name(err));
             }
         }
     }
@@ -190,7 +235,7 @@ esp_err_t audio_cue_player_init(void)
 
 esp_err_t audio_cue_player_enqueue(audio_cue_id_t cue_id)
 {
-    if (!is_valid_cue(cue_id)) {
+    if (!is_valid_cue_id(cue_id)) {
         return ESP_ERR_INVALID_ARG;
     }
     if (!s_state.initialized) {
@@ -212,7 +257,46 @@ esp_err_t audio_cue_player_enqueue(audio_cue_id_t cue_id)
     }
 
     size_t tail = (s_state.head + s_state.count) % AUDIO_CUE_QUEUE_CAPACITY;
-    s_state.pending[tail] = cue_id;
+    s_state.pending[tail].cue_id = cue_id;
+    s_state.pending[tail].samples = NULL;
+    s_state.pending[tail].count = 0;
+    s_state.count++;
+    xSemaphoreGive(s_state.mutex);
+
+    xTaskNotifyGive(s_state.task_handle);
+    return ESP_OK;
+}
+
+esp_err_t audio_cue_player_enqueue_sample(audio_cue_id_t cue_id, const int16_t *samples, size_t count)
+{
+    if (!is_valid_cue_id(cue_id)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!s_state.initialized) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (samples == NULL || count == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (xSemaphoreTake(s_state.mutex, portMAX_DELAY) != pdTRUE) {
+        return ESP_FAIL;
+    }
+
+    if (pending_contains(cue_id)) {
+        xSemaphoreGive(s_state.mutex);
+        return ESP_OK;
+    }
+
+    if (s_state.count >= AUDIO_CUE_QUEUE_CAPACITY) {
+        xSemaphoreGive(s_state.mutex);
+        return ESP_ERR_NO_MEM;
+    }
+
+    size_t tail = (s_state.head + s_state.count) % AUDIO_CUE_QUEUE_CAPACITY;
+    s_state.pending[tail].cue_id = cue_id;
+    s_state.pending[tail].samples = samples;
+    s_state.pending[tail].count = count;
     s_state.count++;
     xSemaphoreGive(s_state.mutex);
 
