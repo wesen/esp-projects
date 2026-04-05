@@ -1,8 +1,11 @@
 #include <stdio.h>
+#include <string.h>
 
 #include "esp_console.h"
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_vfs.h"
+#include "esp_spiffs.h"
 #include "nvs_flash.h"
 
 #include "audio_cue_player.h"
@@ -12,6 +15,29 @@
 
 static const char *TAG = "wifi_audio_cues_lab";
 static const uint32_t BOOT_AUTOCONNECT_TIMEOUT_MS = 10000;
+static const char *SPIFFS_MOUNT_PATH = "/spiffs";
+
+static void initialize_spiffs(void)
+{
+    esp_vfs_spiffs_conf_t conf = {
+        .base_path = SPIFFS_MOUNT_PATH,
+        .partition_label = "spiffs",
+        .max_files = 5,
+        .format_if_mount_failed = false,
+    };
+
+    esp_err_t err = esp_vfs_spiffs_register(&conf);
+    if (err != ESP_OK) {
+        if (err == ESP_ERR_NOT_FOUND) {
+            ESP_LOGW(TAG, "SPIFFS partition not found — run 'idf.py partition-table' to create it");
+        } else {
+            ESP_LOGW(TAG, "SPIFFS mount failed: %s", esp_err_to_name(err));
+        }
+        return;
+    }
+
+    ESP_LOGI(TAG, "SPIFFS mounted at '%s'", SPIFFS_MOUNT_PATH);
+}
 
 static void initialize_nvs(void)
 {
@@ -52,6 +78,7 @@ void app_main(void)
     bool loaded = false;
     bool connected = false;
 
+    initialize_spiffs();
     initialize_nvs();
     esp_err_t audio_err = audio_cue_player_init();
     if (audio_err != ESP_OK) {

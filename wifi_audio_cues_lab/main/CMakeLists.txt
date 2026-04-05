@@ -14,6 +14,9 @@ idf_component_register(
         driver
         esp_event
         esp_netif
+        esp_timer
         esp_wifi
         nvs_flash
+        vfs
+        spiffs
 )
