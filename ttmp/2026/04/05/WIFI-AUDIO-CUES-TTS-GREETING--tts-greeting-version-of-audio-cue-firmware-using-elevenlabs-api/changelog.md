@@ -43,3 +43,13 @@ Phases 1.1–1.6 done: SPIFFS partition+mnt (07a9550), generation script (e46ff9
 - /home/manuel/code/others/kball/esp-projects/wifi_audio_cues_lab/scripts/generate_tts_cues.py — ElevenLabs generation script
 - /home/manuel/code/others/kball/esp-projects/wifi_audio_cues_lab/sdkconfig.defaults — SPIFFS menuconfig
 
+
+## 2026-04-05
+
+Phases 2.2+2.3 done: Wi-Fi event routing with TTS + beep fallback (c7c0f5b). Fixed bss overflow by reducing PCM buffers to 1s (32KB each). Diary step 8, tasks 2.2+2.3 checked. Partition table warning noted — needs hardware verification.
+
+### Related Files
+
+- /home/manuel/code/others/kball/esp-projects/wifi_audio_cues_lab/main/cmd_audio_cues.c — reduced buffer 4s → 1s to fit SRAM
+- /home/manuel/code/others/kball/esp-projects/wifi_audio_cues_lab/main/repl_main.c — Wi-Fi event → TTS routing
+

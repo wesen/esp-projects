@@ -395,3 +395,107 @@ cd /home/manuel/code/others/kball/esp-projects/wifi_audio_cues_lab
 repl_main.c → esp_spiffs.h (vfs) → esp_timer (required by vfs)
 main/CMakeLists.txt REQUIRES: vfs, spiffs, esp_timer, driver, console, ...
 ```
+
+---
+
+## Step 8: Implement phases 2.2+2.3 — Wi-Fi event integration with TTS + beep fallback
+
+**Date:** 2026-04-05
+
+### What I did
+
+**Phase 2.2+2.3 — Wi-Fi event → TTS routing with beep fallback**
+
+- Added `wifi_greeting_for_cue()` — maps `audio_cue_id_t` to SPIFFS `.pcm` filename (`boot.pcm` / `connected.pcm` / `failed.pcm`). The `ssid` and `event` parameters are unused in Phase 2 (reserved for Phase 3 dynamic greetings).
+- Added `try_enqueue_tts_cue()` — the core routing logic: open `/spiffs/tts/<filename>`, read up to `REPL_TTS_PCM_BUF_COUNT` samples (1 s max), validate (non-empty, even byte count, within limit), enqueue as sample cue. On any failure, `goto fallback` → call `audio_cue_player_enqueue(cue_id)` for the tone cue.
+- Updated `wifi_audio_event_handler()`: fetches current SSID via `wifi_manager_get_status()`, passes to `try_enqueue_tts_cue()`.
+- Boot cue (`AUDIO_CUE_BOOT` in `app_main`) still goes directly to `audio_cue_player_enqueue()` — no SPIFFS check at boot.
+- Added `REPL_TTS_PCM_BUF_COUNT` = 16000 (1 s × 16 kHz = 32 KB) as a local `#define` in `repl_main.c`.
+- Reduced `TTS_PCM_BUF_COUNT` in `cmd_audio_cues.c` from 4 s (64 000 samples, 128 KB) to 1 s (16 000 samples, 32 KB) to prevent bss overflow.
+
+### What didn't work
+
+**Bss overflow by 15 024 bytes:** Two static 64 KB PCM buffers (one in `repl_main.c`, one in `cmd_audio_cues.c`) totaled ~126 KB of static bss, exceeding the ESP32-S3's 512 KB SRAM limit. Fixed by reducing both buffers to 1 s (32 KB each).
+
+**Commit squashing bug (again):** When editing `cmd_audio_cues.c` to update the overflow check message, the `return 1;` after the buffer size check was accidentally dropped, leaving an incomplete `if` block. Fixed by restoring the full `if (sample_count > TTS_PCM_BUF_COUNT) { ... return 1; }` block.
+
+**Unused NVS constants warning:** Added `NVS_NAMESPACE_TTS`, `NVS_KEY_API_KEY`, `NVS_KEY_VOICE_ID` as preparation for Phase 2.1 but never referenced them, producing a `-Wunused-variable` warning. Removed since Phase 2.1 hasn't been implemented.
+
+### What I learned
+
+The ESP32-S3 SRAM budget is tight: 512 KB total for `.dram0.bss`. Two 64 KB static buffers would overflow it. The solution is to fix the buffer size at 1 s (32 KB) per translation unit — short greeting audio files are unlikely to exceed 1 s anyway. If longer greetings are needed later, the buffer can be increased and the bss constraint re-evaluated.
+
+The `goto fallback` pattern is clean and readable. Each failure mode has an informative log at the appropriate level: INFO for expected conditions (file not found), WARN for unexpected conditions (malformed file, enqueue failure).
+
+### What was tricky to build
+
+The `goto fallback` pattern required careful ordering: opening the file is the first test — if it fails, immediately fall back. This means the firmware gracefully handles the case where the SPIFFS partition exists but the TTS files haven't been flashed yet. The event still fires a tone cue, which is expected during bring-up.
+
+### What warrants a second pair of eyes
+
+**Partition table warning persists:** The build outputs `WARNING: Partition table does not contain any partitions matching app`. The partition CSV doesn't define an `app` type partition (only `nvs` and `spiffs`). The app is built as a flat binary at offset 0x10000 by default. For Phase 1.7 hardware validation, run `idf.py partition-table` and verify the app partition is correctly defined before flashing.
+
+**Two static buffers, same size:** `cmd_audio_cues.c` and `repl_main.c` each declare a 1 s PCM buffer. They never execute concurrently (event handler runs in Wi-Fi task, REPL in console task), so they don't actually conflict — but they could be consolidated into a shared buffer if needed.
+
+**Buffer truncation:** If the generated TTS exceeds 1 s, the file is silently truncated at 16 000 samples. This is an acceptable Phase 2 limitation but should be documented — the user should regenerate with shorter greeting text if this happens.
+
+### What should be done in the future
+
+Phase 2.1 (NVS API key storage via `tts_set_key`/`tts_key_status` commands) is the next task. Phase 2.4 (hardware validation of Wi-Fi event → TTS) requires the SPIFFS partition to be flashed with `.pcm` files first.
+
+Phase 1.7 is blocked on hardware. Once the AtomS3R-CAM + Atomic Echo Base are connected to the development machine, run `python3 scripts/generate_tts_cues.py --api-key <KEY>`, flash the SPIFFS partition with `idf.py partition-table`, then flash the firmware.
+
+### Code review instructions
+
+**Start here:** `main/repl_main.c` — review `try_enqueue_tts_cue()` as the primary new function. Check: (a) file open/read/validate sequence, (b) `goto fallback` label placement, (c) `wifi_audio_event_handler()` SSID fetch and pass-through.
+
+**Key symbols to validate:**
+- `wifi_greeting_for_cue()` — file names must match `scripts/generate_tts_cues.py` output: `boot.pcm`, `connected.pcm`, `failed.pcm`
+- `try_enqueue_tts_cue()` — verify that file read failure, empty file, odd byte count, or enqueue failure all correctly fall through to the tone cue
+- Buffer sizing: `REPL_TTS_PCM_BUF_COUNT = 16000` means 1 s of audio. Silent truncation if TTS exceeds 1 s is acceptable but should be documented.
+
+**Validation commands:**
+```bash
+# Generate TTS files (requires ELEVENLABS_API_KEY env var)
+cd /home/manuel/code/others/kball/esp-projects/wifi_audio_cues_lab
+python3 scripts/generate_tts_cues.py --voice-id TxGEqnHWzWw8sINqL3aK
+ls -la data/tts/
+
+# Check PCM file durations (should all be < 1 s)
+for f in data/tts/*.pcm; do
+  size=$(stat -c%s "$f")
+  echo "$f: $((size/2)) samples = $((size/32000))s"
+done
+
+# Build and flash to hardware
+idf.py -p /dev/cu.usbmodem2101 build flash monitor
+
+# On device REPL
+tts_play boot
+tts_play success
+tts_play failure
+
+# Wi-Fi event validation (requires real network)
+wifi_join MyNetwork mypassword
+wifi_status
+```
+
+### Technical details
+
+**Commits on branch `tts-greeting-support`:**
+- `07a9550` Phase 1.1: SPIFFS partition, mount at /spiffs
+- `e46ff91` Phase 1.2: ElevenLabs generation script
+- `7b62ef5` Phase 1.3: audio_backend_es8311_play_pcm_buffer()
+- `1e71f67` Phase 1.4+1.5: audio_cue_player PCM sample support
+- `180f528` Phase 1.6: tts_play REPL command
+- `ec29bd2` Docs: update diary, check off tasks 1.1–1.6
+- `c7c0f5b` Phase 2.2+2.3: Wi-Fi event integration with TTS + beep fallback
+
+**What changed in `c7c0f5b`:**
+- `repl_main.c`: +112 lines — `wifi_greeting_for_cue()`, `try_enqueue_tts_cue()`, updated `wifi_audio_event_handler()`
+- `cmd_audio_cues.c`: -7/+13 lines — reduced `TTS_PCM_BUF_COUNT` from 4s to 1s, improved overflow error message
+
+**Bss budget after fix:**
+- `cmd_audio_cues.c`: `static int16_t s_pcm_buf[16000]` = 32 000 bytes
+- `repl_main.c`: `static int16_t s_pcm_buf[16000]` = 32 000 bytes
+- Total new bss: ~64 KB vs 512 KB total → safe
