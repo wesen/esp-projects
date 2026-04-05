@@ -20,8 +20,8 @@
 /* 16 kHz — must match AUDIO_SAMPLE_RATE_HZ in audio_backend_es8311.c */
 #define TTS_SAMPLE_RATE_HZ 16000
 
-/* Maximum PCM sample buffer — ~60 KB at 16kHz mono s16le (≈3.75 s of audio) */
-#define TTS_PCM_BUF_COUNT (TTS_SAMPLE_RATE_HZ * 4)
+/* Maximum PCM sample buffer — ~32 KB at 16kHz mono s16le (≈1 s of audio) */
+#define TTS_PCM_BUF_COUNT (TTS_SAMPLE_RATE_HZ * 1)
 
 static const char *SPIFFS_MOUNT_PATH = "/spiffs";
 
@@ -124,8 +124,10 @@ static int cmd_tts_play(int argc, char **argv)
 
     size_t sample_count = bytes_read / 2;
     if (sample_count > TTS_PCM_BUF_COUNT) {
-        printf("tts_play: '%s' has %zu samples (max %zu) — increase TTS_PCM_BUF_COUNT\n",
-               path_buf, sample_count, TTS_PCM_BUF_COUNT);
+        printf("tts_play: '%s' has %zu samples (%.2fs) — max is %zu (%.1fs).\n"
+               "  Re-generate with shorter greeting text.\n",
+               path_buf, sample_count, (float)sample_count / (float)TTS_SAMPLE_RATE_HZ,
+               TTS_PCM_BUF_COUNT, (float)TTS_PCM_BUF_COUNT / (float)TTS_SAMPLE_RATE_HZ);
         return 1;
     }
 
