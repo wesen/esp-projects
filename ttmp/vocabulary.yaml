@@ -11,6 +11,10 @@ topics:
       description: Wi-Fi networking, provisioning, and station/access-point configuration work
     - slug: audio
       description: Audio hardware, playback, and signal-processing work
+    - slug: tts
+      description: Text-to-speech synthesis and voice generation
+    - slug: elevenlabs
+      description: ElevenLabs text-to-speech API and voice generation
 docTypes:
     - slug: design-doc
       description: Structured rationale and architecture notes
@@ -40,4 +44,3 @@ status:
       description: Work completed
     - slug: archived
       description: Archived/completed work
-
